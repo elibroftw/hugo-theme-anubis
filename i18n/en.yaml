@@ -49,6 +49,9 @@ readNext:
 lastMod:
   other: "Last modified:"
 
+updated:
+  other: "Updated"
+
 toNewPost:
   other: "to new post"
 

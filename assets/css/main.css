@@ -544,6 +544,10 @@ article header h1 a {
     position: relative;
 }
 
+.post-date-separator {
+    margin: 0 0.35em;
+}
+
 .post-categories {
     display: inline;
     list-style-type: none;

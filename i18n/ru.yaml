@@ -46,6 +46,9 @@ readNext:
 lastMod:
   other: "Отредактировано:"
 
+updated:
+  other: "Обновлено"
+
 toNewPost:
   other: "к новой записи"
 

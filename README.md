@@ -108,6 +108,7 @@ params:
   # customJS:
   #   - js/main.js # relative path to "assets" directory
   dateFormat: "2006-01-02"
+  showUpdatedDateLabel: false # show "Updated <date>" instead of just "<date>"
   paginationSinglePost: true
   style: light-without-switcher
   mainSections: [ "posts" ] # which sections should be on index/main page
@@ -199,6 +200,31 @@ Options:
 - `light` - light theme by default, can be switched by user to dark theme and back. Theme settings are saved for user
 - `dark` - dark theme by default, can be switched by user to light theme and back. Theme settings are saved for user
 - `auto` - theme based on user system settings by default, can be switched by user to dark/light theme. Theme settings are saved for user (by default in example sites)
+
+### Publication and update dates
+
+Anubis supports showing both when a post was first published and when it was
+last updated. The front matter convention is:
+
+- `date` — the date the post was last updated. Hugo also uses this value for
+  ordering posts (newest first), so bump it whenever you revise a post.
+- `publishDate` — the date the post was first published. Leave it unchanged
+  when you update the post.
+
+When `publishDate` and `date` fall on different days, the theme shows both
+dates (the original date first, then the update date). If they match, or if
+`publishDate` is omitted, only a single date is shown. Hugo falls back to
+`date` when `publishDate` is not set, so existing posts keep working.
+
+To prefix the update date with the translatable "Updated" label, enable:
+
+```yaml
+params:
+  showUpdatedDateLabel: true
+```
+
+Without it, the dates are displayed as `2021-11-19 · 2025-02-22`. With it,
+`2021-11-19 · Updated 2025-02-22`.
 
 ### Search
 
