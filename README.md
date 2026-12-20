@@ -36,6 +36,7 @@ Anubis is a simple minimalist theme for [Hugo blog engine](https://gohugo.io/).
 - Multilingual mode
 - Robots.txt
 - Favorite posts
+- Optional featured posts page
 - Pagination on post single page
 - Optional "Read more" link
 - webmentions
@@ -115,6 +116,8 @@ params:
   sectionsWithFullContentOnListPage: [ "notes" ] # for which sections content should be displayed on list pages
   readMore: false # show read more button
   readNextPosts: 5  # show 5 related posts, 0 by default
+  # featured: # optional featured posts page, see "Featured" below
+  #   - posts/my-featured-post
   disableSummary: false
   toc: true # display Table of Contents
   tocWordCount: 300 # ...when a post is longer than 300 words
@@ -394,6 +397,61 @@ For production — allow all, for other — disallow all.
 ### Favorite posts
 
 Add `favorite: true` to post front matter. It adds a "★" icon nearby post's title.
+
+### Featured
+
+Feature selected blog posts on a dedicated Featured page. This is entirely
+optional: without a `featured` param nothing is rendered, and the home page
+is unaffected. (The `highlights` param is also accepted as an alias.)
+
+To create the page, add a content file with the `featured` layout (or run
+`hugo new featured.md` if your site uses the bundled archetype):
+
+```markdown
+---
+title: "Featured"
+summary: "Featured posts from the blog."
+layout: featured
+---
+```
+
+Then add a link to it in your menu, for example:
+
+```yaml
+menu:
+  main:
+    - identifier: featured
+      name: Featured
+      title: Featured
+      url: /featured/
+      weight: 0
+```
+
+Finally, add a `featured` list to the `params` section of your config. Each
+entry can be a page path relative to `content/` (with or without `.md`), a
+post slug, or a map with a `page` reference and optional overrides:
+
+```yaml
+params:
+  featured:
+    - posts/my-featured-post
+    - slug: another-post
+      label: "Editor's Pick"
+      title: "A custom title for the card"
+      summary: "A custom summary shown instead of the post summary."
+      image: "/images/featured.webp"
+```
+
+- `page` / `path` / `slug` / `ref` identifies the post. A plain string entry
+  works the same as `page`.
+- `label` adds a small badge above the title (e.g. `Editor's Pick`).
+- `title`, `summary`, and `image` override the values taken from the post.
+  Without `image`, the post's `featuredImage` or `image` front matter param
+  is used if set.
+- Hidden posts can be featured too, since entries are chosen explicitly.
+- Entries that do not match a page are skipped with a build warning.
+
+Featured posts remain in the regular chronological post list as well.
 
 ### Related posts (Read Next section)
 

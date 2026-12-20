@@ -1,0 +1,98 @@
+{{- $items := site.Params.featured | default site.Params.highlights -}}
+{{- if $items -}}
+    {{- $resolved := slice -}}
+    {{- range $item := $items -}}
+        {{- $ref := "" -}}
+        {{- $title := "" -}}
+        {{- $summary := "" -}}
+        {{- $image := "" -}}
+        {{- $label := "" -}}
+        {{- if reflect.IsMap $item -}}
+            {{- $ref = $item.page | default $item.path | default $item.slug | default $item.ref | default "" -}}
+            {{- $title = $item.title | default "" -}}
+            {{- $summary = $item.summary | default $item.description | default "" -}}
+            {{- $image = $item.image | default "" -}}
+            {{- $label = $item.label | default "" -}}
+        {{- else -}}
+            {{- $ref = $item -}}
+        {{- end -}}
+
+        {{- $page := false -}}
+        {{- if $ref -}}
+            {{- $refStr := printf "%v" $ref -}}
+            {{- $clean := strings.TrimSuffix ".md" (strings.TrimSuffix "/" (strings.TrimPrefix "/" $refStr)) -}}
+            {{- with site.GetPage (printf "/%s" $clean) -}}
+                {{- $page = . -}}
+            {{- end -}}
+            {{- if not $page -}}
+                {{- with site.GetPage $clean -}}
+                    {{- $page = . -}}
+                {{- end -}}
+            {{- end -}}
+            {{- if not $page -}}
+                {{- range site.RegularPages -}}
+                    {{- $p := . -}}
+                    {{- $rel := strings.TrimSuffix "/" (strings.TrimPrefix "/" $p.RelPermalink) -}}
+                    {{- if or (eq $p.RelPermalink $refStr) (eq $rel $clean) (eq $p.Slug $clean) -}}
+                        {{- $page = $p -}}
+                    {{- else -}}
+                        {{- with $p.File -}}
+                            {{- $filePath := strings.TrimSuffix ".md" .Path -}}
+                            {{- if or (eq .ContentBaseName $clean) (eq .Path $clean) (eq $filePath $clean) -}}
+                                {{- $page = $p -}}
+                            {{- end -}}
+                        {{- end -}}
+                    {{- end -}}
+                {{- end -}}
+            {{- end -}}
+        {{- end -}}
+
+        {{- if $page -}}
+            {{- $resolved = $resolved | append (slice (dict
+                "page" $page
+                "title" $title
+                "summary" $summary
+                "image" $image
+                "label" $label
+            )) -}}
+        {{- else -}}
+            {{- warnf "anubis: featured entry %q did not match any page" (printf "%v" $ref) -}}
+        {{- end -}}
+    {{- end -}}
+
+    {{- if gt (len $resolved) 0 }}
+    <section class="featured">
+        <div class="featured-grid">
+            {{- range $resolved }}
+                {{- $page := .page -}}
+                {{- $title := .title | default $page.Title -}}
+                {{- $summary := .summary | default $page.Params.summary | default $page.Summary -}}
+                {{- $image := .image | default $page.Params.featuredImage | default $page.Params.image -}}
+                <article class="post-list featured-card h-entry">
+                    <a href="{{ $page.RelPermalink }}" class="post-list-link" tabindex="-1" aria-hidden="true"></a>
+                    {{- with $image }}
+                    <div class="featured-image">
+                        <img src="{{ . }}" alt="" loading="lazy">
+                    </div>
+                    {{- end }}
+                    <div class="post-header">
+                        <header>
+                            {{- with .label }}
+                            <span class="featured-label">{{ . }}</span>
+                            {{- end }}
+                            <h1 class="p-name post-title{{ if $page.Params.favorite }} favorite{{end}}{{ if $page.Params.draft }} draft{{end}}"><a class="u-url" href="{{ $page.RelPermalink }}">{{ trim $title " " | markdownify }}</a></h1>
+                            {{ partial "post-language-switcher.html" $page }}
+                        </header>
+                    </div>
+                    {{- if and (not site.Params.disableSummary) $summary }}
+                    <div class="content post-summary p-summary">
+                        {{ $summary | safeHTML }}
+                    </div>
+                    {{- end }}
+                    {{ partial "post-info.html" $page }}
+                </article>
+            {{- end }}
+        </div>
+    </section>
+    {{- end -}}
+{{- end -}}

@@ -1,0 +1,16 @@
+{{ define "main" }}
+    <article class="post h-entry featured-page-header">
+        <div class="post-header">
+            <header>
+                <h1 class="p-name post-title">{{ trim .Title " " | markdownify }}</h1>
+                {{ partial "post-language-switcher.html" . }}
+            </header>
+        </div>
+        {{- with .Content }}
+        <div class="content e-content">
+            {{ . }}
+        </div>
+        {{- end }}
+    </article>
+    {{ partial "featured.html" . }}
+{{ end }}

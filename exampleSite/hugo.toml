@@ -24,6 +24,12 @@ rssAsSocialIcon = true
 mathjax = false
 search = true
 
+# Optional: feature posts on the featured page
+featured = [
+    "post/markdown-syntax",
+    { slug = "rich-content", label = "Featured" },
+]
+
 # Graphcomment support
 graphcommentId = ""
 
@@ -67,6 +73,12 @@ name = "Archive"
 identifier = "archive"
 url = "/posts/"
 weight = 3
+
+[[menu.main]]
+name = "Featured"
+identifier = "featured"
+url = "/featured/"
+weight = 4
 
 [taxonomies]
 category = "categories"
