@@ -1,813 +1,2477 @@
 {{ $graphId := default "hugo-blog-graph" (.Get "id") }}
+{{- $pages := where .Site.RegularPages "Type" "in" .Site.Params.mainSections -}}
+{{- $pages = partial "visible-pages.html" $pages -}}
+{{- $pages = where $pages "Params.authorPage" "!=" true -}}
+{{- if eq (len $pages) 0 -}}
+  {{- $pages = partial "visible-pages.html" .Site.RegularPages -}}
+{{- end -}}
+
+{{- $pathToRel := dict -}}
+{{- range $pages -}}
+  {{- $page := . -}}
+  {{- $norm := strings.TrimRight "/" (lower $page.RelPermalink) -}}
+  {{- $pathToRel = merge $pathToRel (dict $norm $page.RelPermalink) -}}
+  {{- range ($page.Aliases | default slice) -}}
+    {{- $a := strings.TrimRight "/" (lower .) -}}
+    {{- if not (strings.HasPrefix $a "/") -}}
+      {{- $a = printf "/%s" $a -}}
+    {{- end -}}
+    {{- $pathToRel = merge $pathToRel (dict $a $page.RelPermalink) -}}
+  {{- end -}}
+{{- end -}}
+
+{{- $tagUrls := dict -}}
+{{- range $name, $taxonomy := .Site.Taxonomies.tags -}}
+  {{- if $taxonomy.Page -}}
+    {{- $tagUrls = merge $tagUrls (dict (lower $name) $taxonomy.Page.RelPermalink (lower $taxonomy.Page.Title) $taxonomy.Page.RelPermalink) -}}
+  {{- end -}}
+{{- end -}}
+
+{{- $graphPosts := slice -}}
+{{- range $pages -}}
+  {{- $page := . -}}
+  {{- $tags := $page.Params.tags | default slice -}}
+  {{- $outLinks := slice -}}
+  {{- $seen := dict -}}
+  {{- $matches := findRE `(?:\]\(|href=")(?:https?://[^/"\s]+)?(/[A-Za-z0-9_./%-]+)` $page.RawContent -}}
+  {{- range $matches -}}
+    {{- $p := replaceRE `^(?:\]\(|href=")(?:https?://[^/"\s]+)?` "" . -}}
+    {{- $p = strings.TrimRight "/" (lower $p) -}}
+    {{- with index $pathToRel $p -}}
+      {{- if and (ne . $page.RelPermalink) (not (index $seen .)) -}}
+        {{- $outLinks = $outLinks | append . -}}
+        {{- $seen = merge $seen (dict . true) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $graphPosts = $graphPosts | append (dict "title" $page.Title "link" $page.RelPermalink "tags" $tags "links" $outLinks) -}}
+{{- end -}}
+
 <div class="blog-graph-container" id="container-{{ $graphId }}">
-    <div class="blog-graph" id="{{ $graphId }}">
-      <div id="external-link-icon" title="Open tag page">
-        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-          <path
-            d="M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z" />
+  <div class="blog-graph" id="{{ $graphId }}" role="application" aria-label="Interactive Knowledge Graph" tabindex="0">
+    <canvas class="bg-canvas"></canvas>
+
+    <div class="bg-loading">Loading graph…</div>
+
+    <!-- Top-left: Search -->
+    <div class="bg-search-wrap">
+      <div class="bg-search-box">
+        <svg class="bg-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" />
         </svg>
-        </div>
+        <input type="text" class="bg-search-input" placeholder="Search posts & tags…" aria-label="Search posts and tags" autocomplete="off" spellcheck="false" />
+        <button type="button" class="bg-search-clear" title="Clear search" aria-label="Clear search" hidden>&times;</button>
+      </div>
+      <div class="bg-search-results" role="listbox" hidden></div>
     </div>
+
+    <!-- Top-right: Settings -->
+    <div class="bg-settings-wrap">
+      <button type="button" class="bg-icon-btn bg-settings-toggle" title="Graph settings" aria-label="Graph settings" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z" />
+        </svg>
+      </button>
+      <div class="bg-settings-panel" hidden>
+        <div class="bg-settings-header">
+          <span>Graph Settings</span>
+          <button type="button" class="bg-settings-reset" title="Reset to defaults">Reset</button>
+        </div>
+
+        <div class="bg-settings-section">
+          <div class="bg-settings-section-title">Filters</div>
+          <label class="bg-toggle-row">
+            <span>Tags</span>
+            <input type="checkbox" data-setting="showTags" checked />
+          </label>
+          <label class="bg-toggle-row">
+            <span>Post links</span>
+            <input type="checkbox" data-setting="showPostLinks" checked />
+          </label>
+          <label class="bg-toggle-row">
+            <span>Orphans</span>
+            <input type="checkbox" data-setting="showOrphans" checked />
+          </label>
+        </div>
+
+        <div class="bg-settings-section">
+          <div class="bg-settings-section-title">Display</div>
+          <label class="bg-toggle-row">
+            <span>Link arrows</span>
+            <input type="checkbox" data-setting="showArrows" />
+          </label>
+          <label class="bg-slider-row">
+            <div class="bg-slider-label">
+              <span>Text fade threshold</span>
+              <output data-output="textFade">1.00</output>
+            </div>
+            <input type="range" data-setting="textFade" min="0.2" max="2.5" step="0.05" value="1" />
+          </label>
+          <label class="bg-slider-row">
+            <div class="bg-slider-label">
+              <span>Node size</span>
+              <output data-output="nodeScale">1.00</output>
+            </div>
+            <input type="range" data-setting="nodeScale" min="0.6" max="1.8" step="0.05" value="1" />
+          </label>
+        </div>
+
+        <div class="bg-settings-section">
+          <div class="bg-settings-section-title">Forces</div>
+          <label class="bg-slider-row">
+            <div class="bg-slider-label">
+              <span>Repel force</span>
+              <output data-output="repelForce">1.00</output>
+            </div>
+            <input type="range" data-setting="repelForce" min="0.3" max="2.5" step="0.05" value="1" />
+          </label>
+          <label class="bg-slider-row">
+            <div class="bg-slider-label">
+              <span>Link distance</span>
+              <output data-output="linkDistance">1.00</output>
+            </div>
+            <input type="range" data-setting="linkDistance" min="0.5" max="2.2" step="0.05" value="1" />
+          </label>
+          <label class="bg-slider-row">
+            <div class="bg-slider-label">
+              <span>Center force</span>
+              <output data-output="centerForce">0.055</output>
+            </div>
+            <input type="range" data-setting="centerForce" min="0.01" max="0.2" step="0.005" value="0.055" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom-left: Stats & Selected Node Inspector -->
+    <div class="bg-bottom-left">
+      <div class="bg-inspector" hidden>
+        <div class="bg-inspector-header">
+          <div class="bg-inspector-heading">
+            <span class="bg-inspector-dot"></span>
+            <span class="bg-inspector-badge"></span>
+          </div>
+          <button type="button" class="bg-inspector-close" title="Close (Esc)" aria-label="Close inspector">&times;</button>
+        </div>
+        <div class="bg-inspector-title"></div>
+        <div class="bg-inspector-meta"></div>
+        <div class="bg-inspector-actions">
+          <a class="bg-inspector-open" target="_blank" rel="noopener">Open &nearr;</a>
+          <button type="button" class="bg-inspector-center">Center</button>
+        </div>
+        <div class="bg-inspector-links"></div>
+      </div>
+      <div class="bg-stats-pill"></div>
+    </div>
+
+    <!-- Bottom-right: Camera Controls -->
+    <div class="bg-controls" aria-label="Graph view controls">
+      <button type="button" class="bg-icon-btn" data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" /></svg>
+      </button>
+      <button type="button" class="bg-icon-btn" data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13H5v-2h14v2z" /></svg>
+      </button>
+      <button type="button" class="bg-icon-btn" data-action="fit" title="Fit to view (0)" aria-label="Fit to view">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v4h2V5h4V3H5a2 2 0 0 0-2 2zm2 10H3v4a2 2 0 0 0 2 2h4v-2H5v-4zm14 4h-4v2h4a2 2 0 0 0 2-2v-4h-2v4zm0-16h-4v2h4v4h2V5a2 2 0 0 0-2-2zM9 9h6v6H9V9z" /></svg>
+      </button>
+      <button type="button" class="bg-icon-btn" data-action="fullscreen" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">
+        <svg class="bg-fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" /></svg>
+        <svg class="bg-fs-exit" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z" /></svg>
+      </button>
+    </div>
+
+    <!-- Hover Tooltip -->
+    <div class="bg-tooltip" aria-hidden="true"></div>
+  </div>
 </div>
+
 <style>
   .blog-graph-container {
-      position: relative;
-      width: 100%;
-      margin: 20px 0;
-      border-radius: 8px;
-      display: flex;
-      justify-content: center;
+    --graph-w: min(calc(100vw - 4rem), 2200px);
+    --bg-surface: #16161c;
+    --bg-border: rgba(255, 255, 255, 0.12);
+    --bg-ui: rgba(24, 24, 32, 0.84);
+    --bg-ui-hover: rgba(44, 44, 58, 0.92);
+    --bg-ui-border: rgba(255, 255, 255, 0.12);
+    --bg-ui-text: #e6e8ef;
+    --bg-ui-muted: #98a0b3;
+    --bg-accent: #a78bfa;
+    --bg-shadow: 0 10px 36px rgba(0, 0, 0, 0.34);
+
+    position: relative;
+    width: var(--graph-w);
+    margin: 1.25rem calc(50% - var(--graph-w) / 2) 1.5rem;
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  .blog-graph-container.is-light {
+    --bg-surface: #f7f8fb;
+    --bg-border: rgba(15, 23, 42, 0.14);
+    --bg-ui: rgba(255, 255, 255, 0.88);
+    --bg-ui-hover: rgba(241, 245, 249, 0.96);
+    --bg-ui-border: rgba(15, 23, 42, 0.12);
+    --bg-ui-text: #1e293b;
+    --bg-ui-muted: #64748b;
+    --bg-accent: #6d28d9;
+    --bg-shadow: 0 8px 28px rgba(15, 23, 42, 0.1);
+  }
+
+  .blog-graph-container *,
+  .blog-graph-container *::before,
+  .blog-graph-container *::after {
+    box-sizing: border-box;
+  }
+
+  .blog-graph-container [hidden] {
+    display: none !important;
+  }
+
+  .bg-search-results,
+  .bg-settings-panel,
+  .bg-inspector-links {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bg-ui-border) transparent;
+  }
+
+  .bg-search-results::-webkit-scrollbar,
+  .bg-settings-panel::-webkit-scrollbar,
+  .bg-inspector-links::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .bg-search-results::-webkit-scrollbar-track,
+  .bg-settings-panel::-webkit-scrollbar-track,
+  .bg-inspector-links::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .bg-search-results::-webkit-scrollbar-thumb,
+  .bg-settings-panel::-webkit-scrollbar-thumb,
+  .bg-inspector-links::-webkit-scrollbar-thumb {
+    background: var(--bg-ui-border);
+    border-radius: 999px;
   }
 
   .blog-graph {
-      width: 90%;
-      max-width: 800px;
-      max-height: 70vh;
-      height: 800px;
-      aspect-ratio: 1;
-      border: 1px solid #888888;
-      border-radius: 16px;
-      background-color: var(--bg-color);
-      overflow: hidden;
+    position: relative;
+    width: 100%;
+    height: clamp(560px, 78vh, 1080px);
+    border: 1px solid var(--bg-border);
+    border-radius: 14px;
+    background-color: var(--bg-surface);
+    box-shadow: var(--bg-shadow);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    outline: none;
   }
 
-  .node-label {
-      font-size: 10px;
-      text-anchor: middle;
-      pointer-events: none;
-      font-family: sans-serif;
-      fill: #333;
-      user-select: none;
-      opacity: 0; /* Hidden by default */
-      transition: opacity 0.3s;
+  .blog-graph-container.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0;
+    z-index: 99999;
   }
 
-  .node-label-background {
-      fill: rgba(255, 255, 255, 0.8);
-      rx: 3;
-      ry: 3;
-      pointer-events: none;
-      opacity: 0; /* Hidden by default */
-      transition: opacity 0.3s;
+  .blog-graph-container.is-fullscreen .blog-graph {
+    height: 100%;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
   }
 
-  .tag-label {
-      font-size: 1em;
-      font-weight: bold;
-      text-anchor: middle;
-      pointer-events: none;
-      font-family: sans-serif;
-      fill: var(--font-color);
-      user-select: none;
+  .bg-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
   }
 
-  .node-tooltip {
-      position: absolute;
-      padding: 8px 12px;
-      background: rgba(0, 0, 0, 0.8);
-      color: var(--font-color);
-      border-radius: 4px;
-      font-size: 12px;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.2s;
-      z-index: 100;
-      max-width: 200px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+  .bg-canvas.is-grabbing {
+    cursor: grabbing;
   }
 
-  #external-link-icon {
-      position: relative;
+  .bg-canvas.is-pointer {
+    cursor: pointer;
+  }
+
+  .bg-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: var(--bg-ui-muted);
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+
+  .bg-loading.is-hidden {
+    opacity: 0;
+  }
+
+  /* Search */
+  .bg-search-wrap {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 20;
+    width: min(290px, calc(100% - 70px));
+  }
+
+  .bg-search-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    height: 36px;
+    background: var(--bg-ui);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--bg-ui-border);
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+    transition: border-color 0.15s ease;
+  }
+
+  .bg-search-box:focus-within {
+    border-color: var(--bg-accent);
+  }
+
+  .bg-search-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    fill: var(--bg-ui-muted);
+  }
+
+  .bg-search-input {
+    width: 100%;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--bg-ui-text);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .bg-search-input::placeholder {
+    color: var(--bg-ui-muted);
+  }
+
+  .bg-search-clear {
+    border: none;
+    background: transparent;
+    color: var(--bg-ui-muted);
+    font-size: 17px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .bg-search-clear:hover {
+    color: var(--bg-ui-text);
+  }
+
+  .bg-search-results {
+    margin-top: 6px;
+    max-height: 250px;
+    overflow-y: auto;
+    background: var(--bg-ui);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--bg-ui-border);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+    padding: 4px;
+  }
+
+  .bg-search-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--bg-ui-text);
+    font-size: 12.5px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .bg-search-item:hover,
+  .bg-search-item.is-active {
+    background: var(--bg-ui-hover);
+  }
+
+  .bg-search-item-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .bg-search-item-title {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bg-search-item-kind {
+    font-size: 10.5px;
+    color: var(--bg-ui-muted);
+    flex-shrink: 0;
+  }
+
+  .bg-search-empty {
+    padding: 10px;
+    font-size: 12.5px;
+    color: var(--bg-ui-muted);
+    text-align: center;
+  }
+
+  /* Icon Buttons */
+  .bg-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--bg-ui-border);
+    border-radius: 10px;
+    background: var(--bg-ui);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--bg-ui-text);
+    cursor: pointer;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  }
+
+  .bg-icon-btn:hover {
+    background: var(--bg-ui-hover);
+    border-color: var(--bg-accent);
+  }
+
+  .bg-icon-btn:active {
+    transform: scale(0.95);
+  }
+
+  .bg-icon-btn svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+  }
+
+  .bg-icon-btn[aria-expanded="true"] {
+    border-color: var(--bg-accent);
+    color: var(--bg-accent);
+  }
+
+  /* Settings Panel */
+  .bg-settings-wrap {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    bottom: 184px;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    pointer-events: none;
+  }
+
+  .bg-settings-wrap > * {
+    pointer-events: auto;
+  }
+
+  .bg-settings-panel {
+    margin-top: 8px;
+    width: 248px;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 14px;
+    background: var(--bg-ui);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--bg-ui-border);
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    color: var(--bg-ui-text);
+    font-size: 12.5px;
+  }
+
+  .bg-settings-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 600;
+    font-size: 13px;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--bg-ui-border);
+  }
+
+  .bg-settings-reset {
+    border: none;
+    background: transparent;
+    color: var(--bg-accent);
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+
+  .bg-settings-reset:hover {
+    background: var(--bg-ui-hover);
+  }
+
+  .bg-settings-section {
+    padding: 6px 0;
+  }
+
+  .bg-settings-section + .bg-settings-section {
+    border-top: 1px solid var(--bg-ui-border);
+    margin-top: 4px;
+    padding-top: 10px;
+  }
+
+  .bg-settings-section-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--bg-ui-muted);
+    margin-bottom: 7px;
+  }
+
+  .bg-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0;
+    cursor: pointer;
+  }
+
+  .bg-toggle-row input[type="checkbox"] {
+    accent-color: var(--bg-accent);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+  }
+
+  .bg-slider-row {
+    display: block;
+    padding: 5px 0;
+  }
+
+  .bg-slider-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+
+  .bg-slider-label output {
+    font-size: 11px;
+    color: var(--bg-ui-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bg-slider-row input[type="range"] {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--bg-accent);
+    cursor: pointer;
+  }
+
+  /* Bottom-left: Stats & Inspector */
+  .bg-bottom-left {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    max-width: calc(100% - 76px);
+    pointer-events: none;
+  }
+
+  .bg-stats-pill {
+    pointer-events: auto;
+    padding: 6px 12px;
+    background: var(--bg-ui);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--bg-ui-border);
+    border-radius: 999px;
+    font-size: 11.5px;
+    color: var(--bg-ui-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .bg-inspector {
+    pointer-events: auto;
+    width: min(320px, 100%);
+    padding: 12px 13px;
+    background: var(--bg-ui);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--bg-ui-border);
+    border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+    color: var(--bg-ui-text);
+    font-size: 13px;
+  }
+
+  .bg-inspector-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+
+  .bg-inspector-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .bg-inspector-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .bg-inspector-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--bg-ui-muted);
+  }
+
+  .bg-inspector-close {
+    border: none;
+    background: transparent;
+    color: var(--bg-ui-muted);
+    font-size: 18px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+  }
+
+  .bg-inspector-close:hover {
+    color: var(--bg-ui-text);
+  }
+
+  .bg-inspector-title {
+    font-weight: 600;
+    font-size: 13.5px;
+    line-height: 1.35;
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .bg-inspector-meta {
+    font-size: 11.5px;
+    color: var(--bg-ui-muted);
+    margin-bottom: 9px;
+  }
+
+  .bg-inspector-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .bg-inspector-open,
+  .bg-inspector-center {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid var(--bg-ui-border);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .bg-inspector-open {
+    background: var(--bg-accent);
+    color: #fff;
+    border-color: transparent;
+  }
+
+  .bg-inspector-open:hover,
+  .bg-inspector-open:focus {
+    color: #fff;
+    border-bottom: 1px solid transparent;
+    filter: brightness(1.1);
+  }
+
+  .bg-inspector-center {
+    background: transparent;
+    color: var(--bg-ui-text);
+  }
+
+  .bg-inspector-center:hover {
+    background: var(--bg-ui-hover);
+  }
+
+  .bg-inspector-links {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--bg-ui-border);
+    max-height: 148px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .bg-inspector-links:empty {
+    display: none;
+  }
+
+  .bg-inspector-link-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 5px 6px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--bg-ui-text);
+    font-size: 12px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .bg-inspector-link-item:hover {
+    background: var(--bg-ui-hover);
+  }
+
+  .bg-inspector-link-item span:last-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Bottom-right: Camera controls */
+  .bg-controls {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  /* Hover Tooltip */
+  .bg-tooltip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 30;
+    max-width: 280px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--bg-ui);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--bg-ui-border);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+    color: var(--bg-ui-text);
+    font-size: 12px;
+    line-height: 1.35;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .bg-tooltip.is-visible {
+    opacity: 1;
+  }
+
+  .bg-tooltip-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .bg-tooltip-sub {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--bg-ui-muted);
+  }
+
+  /* Responsive */
+  @media (max-width: 840px) {
+    .blog-graph-container {
+      --graph-w: calc(100vw - 2rem);
+      margin-top: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .blog-graph {
+      height: clamp(460px, 72dvh, 740px);
+      border-radius: 12px;
+    }
+
+    .bg-settings-panel {
+      width: min(248px, calc(100vw - 44px));
+    }
+  }
+
+  @media (max-width: 540px) {
+    .blog-graph-container {
+      --graph-w: calc(100vw - 1.25rem);
+    }
+
+    .blog-graph {
+      height: clamp(390px, 68dvh, 620px);
+      border-radius: 10px;
+    }
+
+    .bg-search-wrap {
       top: 10px;
-      left: calc(100% - 40px);
-      margin-bottom: -32px;
-      width: 24px;
-      height: 24px;
-      cursor: pointer;
-      z-index: 10000;
-      background-color: rgba(255, 255, 255, 0.9);
-      border-radius: 4px;
-      padding: 4px;
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+      left: 10px;
+      width: calc(100% - 62px);
+    }
+
+    .bg-settings-wrap {
+      top: 10px;
+      right: 10px;
+      bottom: 176px;
+    }
+
+    .bg-controls {
+      right: 10px;
+      bottom: 10px;
+      gap: 5px;
+    }
+
+    .bg-bottom-left {
+      left: 10px;
+      bottom: 10px;
+      max-width: calc(100% - 66px);
+    }
+
+    .bg-inspector-links {
+      max-height: 105px;
+    }
+
+    .bg-hint-desktop {
       display: none;
-  }
-
-  #external-link-icon:hover {
-      background-color: rgba(255, 255, 255, 1);
-  }
-
-  #external-link-icon svg {
-      width: 100%;
-      height: 100%;
-      fill: #333;
+    }
   }
 </style>
+
 <script>
   (function () {
-    // Main variables
-    let graphData = { nodes: [], links: [] };
-    let simulation;
-    let svg;
-    let g; // Global group element
-    let currentZoomScale = 1; // Track current zoom level
-    let highlightedNode = null; // Track currently highlighted node
-    const zoomThreshold = 1.5; // Zoom level at which to show labels
     const graphId = "{{ $graphId }}";
-    const graphElement = document.getElementById(graphId);
+    const rawPosts = JSON.parse({{ $graphPosts | jsonify }});
+    const tagUrlMap = JSON.parse({{ $tagUrls | jsonify }});
 
-    //  Color palette for tag nodes
-    const colorPalette = [
-      "#f28e2c",
-      "#04ff00",
-      "#b342f5",
-      "#e6327a",
-      "#edc949",
-      "#76b7b2",
-      "#af7aa1",
-      "#9c755f",
-      "#bab0ab",
-      "#6b9ac4",
-      "#d7a763",
-      "#d37372",
-      "#a4ccc9",
-      "#8bb174",
-      "#f1d78c",
+    const containerEl = document.getElementById("container-" + graphId);
+    const rootEl = document.getElementById(graphId);
+    if (!containerEl || !rootEl) return;
+
+    const canvas = rootEl.querySelector(".bg-canvas");
+    const ctx = canvas.getContext("2d");
+    const loadingEl = rootEl.querySelector(".bg-loading");
+    const searchInput = rootEl.querySelector(".bg-search-input");
+    const searchClearBtn = rootEl.querySelector(".bg-search-clear");
+    const searchResultsEl = rootEl.querySelector(".bg-search-results");
+    const settingsToggleBtn = rootEl.querySelector(".bg-settings-toggle");
+    const settingsPanelEl = rootEl.querySelector(".bg-settings-panel");
+    const settingsResetBtn = rootEl.querySelector(".bg-settings-reset");
+    const statsPillEl = rootEl.querySelector(".bg-stats-pill");
+    const inspectorEl = rootEl.querySelector(".bg-inspector");
+    const inspectorDot = rootEl.querySelector(".bg-inspector-dot");
+    const inspectorBadge = rootEl.querySelector(".bg-inspector-badge");
+    const inspectorTitle = rootEl.querySelector(".bg-inspector-title");
+    const inspectorMeta = rootEl.querySelector(".bg-inspector-meta");
+    const inspectorOpen = rootEl.querySelector(".bg-inspector-open");
+    const inspectorCenter = rootEl.querySelector(".bg-inspector-center");
+    const inspectorClose = rootEl.querySelector(".bg-inspector-close");
+    const inspectorLinksEl = rootEl.querySelector(".bg-inspector-links");
+    const tooltipEl = rootEl.querySelector(".bg-tooltip");
+    const fsEnterIcon = rootEl.querySelector(".bg-fs-enter");
+    const fsExitIcon = rootEl.querySelector(".bg-fs-exit");
+
+    // Curated Obsidian-inspired tag palette
+    const DARK_PALETTE = [
+      "#a78bfa",
+      "#38bdf8",
+      "#34d399",
+      "#fb923c",
+      "#f472b6",
+      "#facc15",
+      "#2dd4bf",
+      "#818cf8",
+      "#fb7185",
+      "#a3e635",
+      "#60a5fa",
+      "#e879f9",
+      "#fbbf24",
+      "#4ade80",
+      "#c084fc",
+      "#22d3ee",
     ];
 
-    // Create tooltip div
-    const tooltip = document.createElement("div");
-    tooltip.className = "node-tooltip";
-    document.getElementById(`container-${graphId}`).appendChild(tooltip);
+    const LIGHT_PALETTE = [
+      "#7c3aed",
+      "#0284c7",
+      "#059669",
+      "#ea580c",
+      "#db2777",
+      "#ca8a04",
+      "#0d9488",
+      "#4f46e5",
+      "#e11d48",
+      "#65a30d",
+      "#2563eb",
+      "#c026d3",
+      "#d97706",
+      "#16a34a",
+      "#9333ea",
+      "#0891b2",
+    ];
 
-    // Initialize the visualization
-    function initGraph() {
-      // Get the dimensions of the graph container
-      const width = graphElement.clientWidth;
-      const height = graphElement.clientHeight;
+    const DEFAULT_SETTINGS = {
+      showTags: true,
+      showPostLinks: true,
+      showOrphans: true,
+      showArrows: false,
+      textFade: 1.0,
+      nodeScale: 1.0,
+      repelForce: 1.0,
+      linkDistance: 1.0,
+      centerForce: 0.055,
+    };
 
-      // Clear any existing SVG
-      if (graphElement.firstElementChild && graphElement.firstElementChild.tagName.toLowerCase() === 'svg') {
-        graphElement.firstElementChild.remove();
+    const settings = Object.assign({}, DEFAULT_SETTINGS);
+
+    let allNodes = [];
+    let allLinks = [];
+    let visibleNodes = [];
+    let visibleLinks = [];
+    let adjacency = new Map();
+
+    let simulation = null;
+    let zoomBehavior = null;
+    let transform = null; // d3.zoomIdentity once d3 loads
+
+    let width = 800;
+    let height = 600;
+    let dpr = 1;
+
+    let hoveredNode = null;
+    let selectedNode = null;
+    let draggedNode = null;
+    let searchQuery = "";
+    let searchMatches = new Set();
+    let searchResultsList = [];
+    let activeSearchIdx = -1;
+
+    let focusMix = 0;
+    let rafId = null;
+    let needsRender = false;
+    let isFullscreen = false;
+    let theme = null;
+
+    // Theme detection (syncs with Anubis light/dark theme switcher)
+    function computeTheme() {
+      const style = getComputedStyle(document.documentElement);
+      const bg = (style.getPropertyValue("--bg-color") || "#121212").trim();
+      let isLight = document.documentElement.getAttribute("data-theme") === "light";
+      if (!isLight && bg) {
+        const c = typeof d3 !== "undefined" ? d3.rgb(bg) : null;
+        if (c) {
+          const lum = (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
+          isLight = lum > 0.55;
+        }
       }
 
-      // Create external link icon
-      const externalLinkIcon = document.getElementById("external-link-icon");
+      containerEl.classList.toggle("is-light", isLight);
 
-      // Create SVG element
-      svg = d3
-        .select("#" + graphId)
-        .append("svg")
-        .attr("width", width)
-        .attr("height", height)
-        .attr("viewBox", `0 0 ${width} ${height}`);
+      if (isLight) {
+        return {
+          isLight: true,
+          surface: "#f7f8fb",
+          gridDot: "rgba(15, 23, 42, 0.08)",
+          postFill: "#64748b",
+          postOrphanFill: "#94a3b8",
+          postHighlightFill: "#1e293b",
+          postStroke: "rgba(15, 23, 42, 0.16)",
+          tagStroke: "rgba(255, 255, 255, 0.85)",
+          linkTag: "rgba(100, 116, 139, 0.24)",
+          linkPost: "rgba(2, 132, 199, 0.36)",
+          linkPostHighlight: "#0284c7",
+          labelPost: "#334155",
+          labelTag: "#0f172a",
+          labelHalo: "rgba(247, 248, 251, 0.92)",
+          activeRing: "#6d28d9",
+          searchRing: "#d97706",
+          palette: LIGHT_PALETTE,
+        };
+      }
 
-      // Add zoom capabilities
-      const zoom = d3
-        .zoom()
-        .scaleExtent([0.55, 3])
-        .on("zoom", (event) => {
-          g.attr("transform", event.transform);
-          currentZoomScale = event.transform.k;
+      return {
+        isLight: false,
+        surface: "#16161c",
+        gridDot: "rgba(255, 255, 255, 0.055)",
+        postFill: "#8b93a7",
+        postOrphanFill: "#52586a",
+        postHighlightFill: "#f1f5f9",
+        postStroke: "rgba(255, 255, 255, 0.16)",
+        tagStroke: "rgba(22, 22, 28, 0.85)",
+        linkTag: "rgba(148, 163, 184, 0.17)",
+        linkPost: "rgba(56, 189, 248, 0.32)",
+        linkPostHighlight: "#38bdf8",
+        labelPost: "#cbd5e1",
+        labelTag: "#f8fafc",
+        labelHalo: "rgba(22, 22, 28, 0.88)",
+        activeRing: "#a78bfa",
+        searchRing: "#fbbf24",
+        palette: DARK_PALETTE,
+      };
+    }
 
-          // Show/hide labels based on zoom level
-          updateLabelsVisibility(currentZoomScale);
+    function getNodeColor(node) {
+      if (node.isTag) {
+        return theme.palette[node.colorIndex % theme.palette.length];
+      }
+      if (node.degree === 0) return theme.postOrphanFill;
+      return theme.postFill;
+    }
 
-          // Adjust node spacing based on zoom level
-          if (simulation) {
-            adjustNodeSpacing(currentZoomScale);
+    function getNodeRadius(node) {
+      return node.baseRadius * settings.nodeScale;
+    }
+
+    function normalizeTagSlug(tag) {
+      return tag
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "-");
+    }
+
+    // Build full graph dataset (tags, posts, tag-to-post links, post-to-post links)
+    function buildGraphData(posts) {
+      const postNodes = [];
+      const linkToPostNode = new Map();
+
+      posts.forEach((post, i) => {
+        const node = {
+          id: "post-" + i,
+          title: post.title || "Untitled",
+          url: post.link || "",
+          tags: Array.isArray(post.tags) ? post.tags : [],
+          outLinks: Array.isArray(post.links) ? post.links : [],
+          isTag: false,
+          colorIndex: 0,
+          degree: 0,
+          baseRadius: 4,
+        };
+        postNodes.push(node);
+        if (node.url) {
+          linkToPostNode.set(node.url, node);
+        }
+      });
+
+      // Deduplicate tags case-insensitively while keeping clean display casing
+      const tagMap = new Map();
+      postNodes.forEach((post) => {
+        post.tags.forEach((rawTag) => {
+          const clean = String(rawTag || "").trim();
+          if (!clean) return;
+          const key = clean.toLowerCase();
+          if (!tagMap.has(key)) {
+            const url =
+              tagUrlMap[key] ||
+              tagUrlMap[normalizeTagSlug(clean)] ||
+              "/tags/" + encodeURIComponent(normalizeTagSlug(clean)) + "/";
+            tagMap.set(key, {
+              id: "tag-" + key,
+              title: clean,
+              url: url,
+              isTag: true,
+              colorIndex: 0,
+              degree: 0,
+              baseRadius: 8,
+            });
           }
         });
-
-        svg.call(zoom);
-      // Create a group for the graph
-      g = svg.append("g");
-
-      // Calculate tag sizes based on connections
-      const tagConnections = {};
-      graphData.nodes.forEach((node) => {
-        if (node.isTag) {
-          tagConnections[node.id] = 0;
-        }
       });
 
-      graphData.links.forEach((link) => {
-        if (link.source.id) {
-          if (tagConnections[link.source.id] !== undefined) {
-            tagConnections[link.source.id]++;
+      const tagNodes = Array.from(tagMap.values());
+      const links = [];
+      const seenLinkKeys = new Set();
+
+      // Tag -> Post links
+      postNodes.forEach((post) => {
+        const seenPostTags = new Set();
+        post.tags.forEach((rawTag) => {
+          const key = String(rawTag || "").trim().toLowerCase();
+          if (!key || seenPostTags.has(key)) return;
+          seenPostTags.add(key);
+          const tagNode = tagMap.get(key);
+          if (tagNode) {
+            links.push({
+              source: tagNode.id,
+              target: post.id,
+              kind: "tag",
+            });
           }
-        } else if (tagConnections[link.source] !== undefined) {
-          tagConnections[link.source]++;
+        });
+      });
+
+      // Post -> Post internal links
+      postNodes.forEach((post) => {
+        post.outLinks.forEach((targetUrl) => {
+          const targetNode = linkToPostNode.get(targetUrl);
+          if (!targetNode || targetNode.id === post.id) return;
+          const lk = post.id + "->" + targetNode.id;
+          if (seenLinkKeys.has(lk)) return;
+          seenLinkKeys.add(lk);
+          links.push({
+            source: post.id,
+            target: targetNode.id,
+            kind: "post",
+          });
+        });
+      });
+
+      // Greedy graph coloring for tags sharing posts
+      const tagAdj = new Map();
+      tagNodes.forEach((t) => tagAdj.set(t.id, new Set()));
+      postNodes.forEach((post) => {
+        const postTagIds = [];
+        post.tags.forEach((rawTag) => {
+          const key = String(rawTag || "").trim().toLowerCase();
+          if (tagMap.has(key)) postTagIds.push(tagMap.get(key).id);
+        });
+        for (let i = 0; i < postTagIds.length; i++) {
+          for (let j = i + 1; j < postTagIds.length; j++) {
+            tagAdj.get(postTagIds[i]).add(postTagIds[j]);
+            tagAdj.get(postTagIds[j]).add(postTagIds[i]);
+          }
         }
       });
 
-      // Update node sizes based on connections
-      graphData.nodes.forEach((node) => {
-        if (node.isTag) {
-          const connectionCount = tagConnections[node.id] || 1;
-          node.radius = Math.max(8, Math.min(14, 5 + connectionCount * 0.8));
-          node.connections = connectionCount;
+      const sortedTags = [...tagNodes].sort(
+        (a, b) => tagAdj.get(b.id).size - tagAdj.get(a.id).size
+      );
+      const assigned = new Map();
+      sortedTags.forEach((tag) => {
+        const used = new Set();
+        tagAdj.get(tag.id).forEach((adjId) => {
+          if (assigned.has(adjId)) used.add(assigned.get(adjId));
+        });
+        let colorIdx = 0;
+        while (used.has(colorIdx)) colorIdx++;
+        tag.colorIndex = colorIdx % DARK_PALETTE.length;
+        assigned.set(tag.id, tag.colorIndex);
+      });
+
+      return {
+        nodes: [...tagNodes, ...postNodes],
+        links,
+      };
+    }
+
+    function applyFilters(warmStart) {
+      const nodeById = new Map(allNodes.map((n) => [n.id, n]));
+
+      // Filter links first
+      const filteredLinks = allLinks
+        .filter((l) => {
+          if (l.kind === "tag" && !settings.showTags) return false;
+          if (l.kind === "post" && !settings.showPostLinks) return false;
+          return true;
+        })
+        .map((l) => ({
+          source: typeof l.source === "object" ? l.source.id : l.source,
+          target: typeof l.target === "object" ? l.target.id : l.target,
+          kind: l.kind,
+        }));
+
+      // Compute degrees within active links
+      const degreeMap = new Map();
+      allNodes.forEach((n) => degreeMap.set(n.id, 0));
+      filteredLinks.forEach((l) => {
+        degreeMap.set(l.source, (degreeMap.get(l.source) || 0) + 1);
+        degreeMap.set(l.target, (degreeMap.get(l.target) || 0) + 1);
+      });
+
+      visibleNodes = allNodes.filter((n) => {
+        if (n.isTag && !settings.showTags) return false;
+        const deg = degreeMap.get(n.id) || 0;
+        if (!settings.showOrphans && deg === 0) return false;
+        return true;
+      });
+
+      const visibleSet = new Set(visibleNodes.map((n) => n.id));
+      visibleLinks = filteredLinks.filter(
+        (l) => visibleSet.has(l.source) && visibleSet.has(l.target)
+      );
+
+      // Update node degrees, base radii, and adjacency
+      adjacency = new Map();
+      visibleNodes.forEach((n) => {
+        n.degree = degreeMap.get(n.id) || 0;
+        if (n.isTag) {
+          n.baseRadius = Math.min(18, 6 + Math.sqrt(Math.max(1, n.degree)) * 2.1);
         } else {
-          node.radius = 5;
+          n.baseRadius = Math.min(7.5, 3.6 + Math.sqrt(n.degree) * 0.95);
         }
+        adjacency.set(n.id, new Set());
       });
 
-      // Create forces with stronger center gravity
-      simulation = d3
-        .forceSimulation(graphData.nodes)
+      visibleLinks.forEach((l) => {
+        adjacency.get(l.source).add(l.target);
+        adjacency.get(l.target).add(l.source);
+      });
+
+      if (selectedNode && !visibleSet.has(selectedNode.id)) {
+        setSelectedNode(null);
+      }
+      if (hoveredNode && !visibleSet.has(hoveredNode.id)) {
+        hoveredNode = null;
+      }
+
+      updateStatsPill();
+      setupSimulation(warmStart);
+      if (searchQuery) updateSearch(searchQuery);
+    }
+
+    function updateStatsPill() {
+      let postCount = 0;
+      let tagCount = 0;
+      visibleNodes.forEach((n) => {
+        if (n.isTag) tagCount++;
+        else postCount++;
+      });
+      const parts = [postCount + " posts"];
+      if (settings.showTags) parts.push(tagCount + " tags");
+      parts.push(visibleLinks.length + " links");
+      statsPillEl.innerHTML =
+        parts.join(" &middot; ") +
+        '<span class="bg-hint-desktop"> &middot; Scroll to zoom &middot; Drag to pan</span>';
+    }
+
+    function configureForces() {
+      if (!simulation) return;
+      const repel = settings.repelForce;
+      const distMul = settings.linkDistance;
+      const center = settings.centerForce;
+
+      simulation
         .force(
           "link",
           d3
-            .forceLink(graphData.links)
+            .forceLink(visibleLinks)
             .id((d) => d.id)
             .distance((d) => {
-              // Larger distance for tag nodes with many connections
-              if (d.source.isTag) {
-                return 80 + d.source.connections * 2;
-              }
-              return 50;
-            }),
+              if (d.kind === "post") return 68 * distMul;
+              const src = d.source;
+              const deg = src && src.isTag ? src.degree : 4;
+              return (52 + Math.sqrt(deg) * 14) * distMul;
+            })
+            .strength((d) => (d.kind === "post" ? 0.52 : 0.34))
         )
         .force(
           "charge",
-          d3.forceManyBody().strength((d) => (d.isTag ? -300 : -50)),
+          d3
+            .forceManyBody()
+            .strength((d) => (d.isTag ? -270 : -115) * repel)
+            .distanceMax(680)
         )
-        .force("center", d3.forceCenter(width / 2, height / 2))
         .force(
-          "collision",
-          d3.forceCollide().radius((d) => d.radius * 1.5),
+          "collide",
+          d3
+            .forceCollide()
+            .radius((d) => getNodeRadius(d) + 7)
+            .iterations(2)
         )
-        .force("x", d3.forceX(width / 2).strength(0.1))
-        .force("y", d3.forceY(height / 2).strength(0.1));
+        .force("x", d3.forceX(0).strength(center))
+        .force("y", d3.forceY(0).strength(center));
+    }
 
-      // Draw links with grey color
-      const link = g
-        .append("g")
-        .attr("class", "links")
-        .selectAll("line")
-        .data(graphData.links)
-        .enter()
-        .append("line")
-        .attr("stroke", "#888888") // Grey lines
-        .attr("stroke-opacity", 0.6)
-        .attr("stroke-width", 1)
-        .attr("data-source", (d) => d.source.id || d.source)
-        .attr("data-target", (d) => d.target.id || d.target)
-        .style("transition", "opacity 0.3s, stroke 0.3s, stroke-width 0.3s"); // Add transition
+    function setupSimulation(warmStart) {
+      if (simulation) simulation.stop();
 
-      // Create a group for each node
-      const nodeGroup = g
-        .append("g")
-        .attr("class", "nodes")
-        .selectAll("g")
-        .data(graphData.nodes)
-        .enter()
-        .append("g")
-        .attr("data-id", (d) => d.id)
-        .style("cursor", "pointer")
-        .call(drag(simulation))
-        .on("click", (event, d) => {
-          if (!d.isTag) {
-            // Post nodes: open link directly
-            if (d.link || d.permalink) {
-              window.open(d.link || d.permalink, "_blank");
-            }
-          } else {
-            // Tag nodes: toggle highlighting
-            if (highlightedNode && highlightedNode.id === d.id) {
-              highlightedNode = null;
-              resetHighlighting();
-            } else {
-              // Clear previous highlight
-              if (highlightedNode) {
-                resetHighlighting();
-              }
-              highlightedNode = d;
-              highlightConnections(d);
-            }
-          }
-        })
-        .on("mouseover", (event, d) => {
-          // Show tooltip instantly on hover
-          const tooltipText = d.isTag
-            ? `Tag: ${d.title} (${d.connections} posts)`
-            : d.title;
-          showTooltip(tooltipText, event.pageX, event.pageY);
-
-          // Only highlight on mouseover if no node is currently highlighted
-          if (!highlightedNode) {
-            highlightConnections(d);
-          }
-        })
-        .on("mousemove", (event) => {
-          // Move tooltip with cursor
-          updateTooltipPosition(event.pageX, event.pageY);
-        })
-        .on("mouseout", () => {
-          // Hide tooltip when not hovering
-          hideTooltip();
-          // Only reset highlighting if no node is currently highlighted
-          if (!highlightedNode) {
-            resetHighlighting();
-          }
-        });
-
-      // Draw node circles
-      nodeGroup
-        .append("circle")
-        .attr("r", (d) => d.radius)
-        .attr("fill", (d) => {
-          if (d.isTag) {
-            return colorPalette[d.colorIndex];
-          }
-          return "#ffffff";
-        })
-        .attr("stroke", (d) => (d.isTag ? "#333333" : "#888888"))
-        .attr("stroke-width", (d) => (d.isTag ? 1.5 : 1))
-        .style("transition", "opacity 0.3s, fill 0.3s, stroke-width 0.3s");
-
-      // Add text labels to tag nodes
-      nodeGroup
-        .filter((d) => d.isTag)
-        .append("text")
-        .attr("class", "tag-label")
-        .attr("dy", (d) => d.radius + 12) // Position below the circle
-        .text((d) => d.title)
-        .style("opacity", 0.85)
-        .style("fill", (d) => {
-          // Check if the tag color is dark, if so use white text
-          const color = d3.color(colorPalette[d.colorIndex]);
-        })
-        .each(function (d) {
-          d.hasTagLabel = true; // Mark nodes that already have tag labels
-        });
-
-      // Create label groups for all nodes (skip tag nodes that already have labels)
-      const labelGroups = nodeGroup
-        .filter((d) => !d.hasTagLabel) // Skip tag nodes that already have labels
-        .append("g")
-        .attr("class", "label-group");
-
-      // Add background rectangles for text labels (initially hidden)
-      labelGroups
-        .append("rect")
-        .attr("class", "node-label-background")
-        .attr("x", -40)
-        .attr("y", (d) => d.radius + 2)
-        .attr("width", 80) // Will be adjusted to text width
-        .attr("height", 16)
-        .style("opacity", 0);
-
-      // Add text labels to ALL nodes (initially hidden, will show on zoom)
-      const labels = labelGroups
-        .append("text")
-        .attr("class", "node-label")
-        .attr("dy", (d) => d.radius + 14) // Position below the circle
-        .text((d) => d.title)
-        .style("opacity", 0); // Start hidden
-
-      // Adjust background rectangle width based on text length
-      labels.each(function () {
-        const bbox = this.getBBox();
-        const parent = d3.select(this.parentNode);
-        parent
-          .select("rect")
-          .attr("x", bbox.x - 2)
-          .attr("width", bbox.width + 4);
+      // Seed deterministic spiral positions for nodes without coordinates
+      visibleNodes.forEach((n, idx) => {
+        if (typeof n.x !== "number" || Number.isNaN(n.x)) {
+          const angle = idx * 2.399963; // golden angle
+          const r = 18 * Math.sqrt(idx + 1);
+          n.x = Math.cos(angle) * r;
+          n.y = Math.sin(angle) * r;
+        }
       });
 
-      // Function to update label visibility based on zoom level
-      function updateLabelsVisibility(scale) {
-        // Show all node labels when zoomed in beyond threshold
-        nodeGroup
-          .selectAll(".node-label")
-          .style("opacity", scale >= zoomThreshold ? 1 : 0);
-        nodeGroup
-          .selectAll(".node-label-background")
-          .style("opacity", scale >= zoomThreshold ? 0.8 : 0);
+      simulation = d3
+        .forceSimulation(visibleNodes)
+        .alphaDecay(0.028)
+        .velocityDecay(0.42);
 
-        // For tag nodes, we might want to always show their labels
-        nodeGroup
-          .filter((d) => d.isTag)
-          .selectAll(".tag-label")
-          .style("opacity", 0.85);
-      }
+      configureForces();
 
-      // Function to adjust node spacing based on zoom level
-      function adjustNodeSpacing(scale) {
-        // Calculate zoom factor - increase more aggressively
-        const zoomFactor = Math.max(0, (scale - 1) * 1.2);
-
-        // Increase collision radius when zoomed in
-        const collisionRadius = (d) => {
-          const baseRadius = d.radius * 1.5;
-          return baseRadius * (1 + zoomFactor);
-        };
-
-        // Adjust link distance based on zoom - much more aggressive spacing
-        const linkDistance = (d) => {
-          const baseDistance = d.source.isTag
-            ? 80 + d.source.connections * 3
-            : 60;
-          return baseDistance * (1 + zoomFactor * 1.5);
-        };
-
-        // Also adjust repulsive force
-        const chargeStrength = (d) => {
-          const baseCharge = d.isTag ? -300 : -50;
-          return baseCharge * (1 + zoomFactor);
-        };
-
-        // Update forces
-        simulation
-          .force("collision", d3.forceCollide().radius(collisionRadius))
-          .force(
-            "link",
-            d3
-              .forceLink(graphData.links)
-              .id((d) => d.id)
-              .distance(linkDistance),
-          )
-          .force("charge", d3.forceManyBody().strength(chargeStrength))
-          .alpha(0.3) // Restart simulation with low alpha
-          .restart();
-      }
-
-      // Variable to track if we're currently dragging
-      let isDragging = false;
-
-      // Function to handle node click
-      function handleNodeClick(d) {
-        // Reset all nodes and links
-        nodeGroup
-          .selectAll("circle")
-          .attr("fill", (n) => {
-            if (n.isTag) {
-              return colorPalette[n.colorIndex];
-            }
-            return "#ffffff";
-          })
-          .attr("stroke-width", (n) => (n.isTag ? 1.5 : 1));
-
-        link
-          .attr("stroke", "#888888")
-          .attr("stroke-width", 1)
-          .attr("stroke-opacity", 0.6);
-
-        // Highlight the clicked node
-        nodeGroup
-          .filter((n) => n.id === d.id)
-          .select("circle")
-          .attr("stroke-width", 2.5)
-          .attr("stroke", "#000000");
-
-        const connectedNodes = [];
-
-        if (d.isTag) {
-          // For tag nodes: find all posts connected to this tag
-          link.each(function (l) {
-            if (l.source.id === d.id || l.source === d.id) {
-              // Highlight this connection with the tag's color
-              d3.select(this)
-                .attr("stroke", colorPalette[d.colorIndex])
-                .attr("stroke-width", 2)
-                .attr("stroke-opacity", 1);
-              connectedNodes.push(l.target.id || l.target);
-            }
-          });
-        } else {
-          // For post nodes: find all tags connected to this post
-          const connectedTagColors = {};
-
-          link.each(function (l) {
-            if (l.target.id === d.id || l.target === d.id) {
-              const sourceId = l.source.id || l.source;
-              const tagNode = graphData.nodes.find((n) => n.id === sourceId);
-              if (tagNode) {
-                const tagColor = colorPalette[tagNode.colorIndex];
-                connectedTagColors[sourceId] = tagColor;
-
-                // Highlight this connection with the tag's color
-                d3.select(this)
-                  .attr("stroke", tagColor)
-                  .attr("stroke-width", 2)
-                  .attr("stroke-opacity", 1);
-
-                connectedNodes.push(sourceId);
-              }
-            }
-          });
+      if (warmStart) {
+        simulation.stop();
+        for (let i = 0; i < 130; i++) {
+          simulation.tick();
         }
-
-        // Highlight connected nodes
-        nodeGroup
-          .filter((n) => connectedNodes.includes(n.id))
-          .select("circle")
-          .attr("stroke-width", 2)
-          .attr("stroke", "#000000");
+        fitToView(false);
+        simulation.alpha(0.18).restart();
+      } else {
+        simulation.alpha(0.45).restart();
       }
 
-      // Function to highlight connections for a node
-      function highlightConnections(d) {
-        if (isDragging) return; // Don't highlight during drag
-
-        // Dim all nodes and links first
-        nodeGroup.style("opacity", 0.4);
-        link.style("opacity", 0.1);
-
-        // Highlight this node
-        nodeGroup.filter((n) => n.id === d.id).style("opacity", 1);
-
-        const connectedNodes = [];
-
-        if (d.isTag) {
-          // For tag nodes: find all posts connected to this tag
-          link.each(function (l) {
-            if (l.source.id === d.id || l.source === d.id) {
-              // Highlight this connection with the tag's color
-              d3.select(this)
-                .style("opacity", 1)
-                .attr("stroke", colorPalette[d.colorIndex])
-                .attr("stroke-width", 1.5);
-              connectedNodes.push(l.target.id || l.target);
-            }
-          });
-
-          // Show external link icon for tag nodes
-          externalLinkIcon.style.display = "block";
-          // Set click handler for external link icon
-          externalLinkIcon.onclick = function() {
-            const tagName = d.title.replace(/\s+/g, "-");
-            const tagPermalink = `/tags/${tagName.toLowerCase()}`;
-            window.open(tagPermalink, "_blank");
-          };
-        } else {
-          // For post nodes: find all tags connected to this post and use their colors
-          link.each(function (l) {
-            if (l.target.id === d.id || l.target === d.id) {
-              const sourceId = l.source.id || l.source;
-              const tagNode = graphData.nodes.find((n) => n.id === sourceId);
-
-              if (tagNode) {
-                // Highlight this connection with the tag's color
-                d3.select(this)
-                  .style("opacity", 1)
-                  .attr("stroke", colorPalette[tagNode.colorIndex])
-                  .attr("stroke-width", 1.5);
-                connectedNodes.push(sourceId);
-              }
-            }
-          });
-        }
-
-        // Highlight connected nodes
-        nodeGroup
-          .filter((n) => connectedNodes.includes(n.id))
-          .style("opacity", 1);
-      }
-
-      // Function to reset highlighting
-      function resetHighlighting() {
-        if (isDragging) return; // Don't reset during drag
-        nodeGroup.style("opacity", 1);
-        link
-          .style("opacity", 0.6)
-          .attr("stroke", "#888888")
-          .attr("stroke-width", 1);
-        // Hide external link icon
-        externalLinkIcon.style.display = "none";
-      }
-
-      // Update positions on tick
       simulation.on("tick", () => {
-        link
-          .attr("x1", (d) => d.source.x)
-          .attr("y1", (d) => d.source.y)
-          .attr("x2", (d) => d.target.x)
-          .attr("y2", (d) => d.target.y);
-
-        nodeGroup.attr("transform", (d) => `translate(${d.x},${d.y})`);
+        requestRender();
       });
+
+      requestRender();
     }
 
-    // Tooltip functions
-    function showTooltip(text, x, y) {
-      tooltip.textContent = text;
-      tooltip.style.opacity = "1";
-      updateTooltipPosition(x, y);
+    function getGraphBounds() {
+      if (!visibleNodes.length) {
+        return { minX: -200, maxX: 200, minY: -200, maxY: 200 };
+      }
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < visibleNodes.length; i++) {
+        const n = visibleNodes[i];
+        const r = getNodeRadius(n);
+        if (n.x - r < minX) minX = n.x - r;
+        if (n.x + r > maxX) maxX = n.x + r;
+        if (n.y - r < minY) minY = n.y - r;
+        if (n.y + r > maxY) maxY = n.y + r;
+      }
+      return { minX, maxX, minY, maxY };
     }
 
-    function updateTooltipPosition(x, y) {
-      const rect = graphElement.getBoundingClientRect();
-      const offsetX = x - rect.left;
-      const offsetY = y - rect.top;
+    function fitToView(animate) {
+      if (!zoomBehavior || !visibleNodes.length) return;
+      const b = getGraphBounds();
+      const gw = Math.max(120, b.maxX - b.minX);
+      const gh = Math.max(120, b.maxY - b.minY);
+      const padX = width < 540 ? 48 : 96;
+      const padY = height < 540 ? 72 : 108;
+      const scale = Math.max(
+        0.1,
+        Math.min(1.6, Math.min((width - padX) / gw, (height - padY) / gh))
+      );
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const next = d3.zoomIdentity
+        .translate(width / 2 - cx * scale, height / 2 - cy * scale)
+        .scale(scale);
 
-      tooltip.style.left = `${offsetX + 15}px`;
-      tooltip.style.top = `${offsetY - 10}px`;
+      const sel = d3.select(canvas);
+      if (animate) {
+        sel.transition().duration(420).ease(d3.easeCubicOut).call(zoomBehavior.transform, next);
+      } else {
+        sel.call(zoomBehavior.transform, next);
+      }
+    }
+
+    function getSafeViewportCenter() {
+      let leftInset = 12;
+      let rightInset = 12;
+      let topInset = 12;
+      let bottomInset = 12;
+
+      const rootRect = rootEl.getBoundingClientRect();
+
+      if (!inspectorEl.hidden && width >= 640) {
+        const ir = inspectorEl.getBoundingClientRect();
+        leftInset = Math.max(leftInset, ir.right - rootRect.left + 16);
+      }
+
+      const controlsEl = rootEl.querySelector(".bg-controls");
+      if (controlsEl) {
+        const cr = controlsEl.getBoundingClientRect();
+        rightInset = Math.max(rightInset, rootRect.right - cr.left + 16);
+      }
+      if (!settingsPanelEl.hidden && width >= 640) {
+        const sr = settingsPanelEl.getBoundingClientRect();
+        rightInset = Math.max(rightInset, rootRect.right - sr.left + 16);
+      }
+
+      if (!inspectorEl.hidden && width < 640) {
+        const ir = inspectorEl.getBoundingClientRect();
+        bottomInset = Math.max(bottomInset, rootRect.bottom - ir.top + 16);
+        const searchEl = rootEl.querySelector(".bg-search-wrap");
+        if (searchEl) {
+          const sbr = searchEl.getBoundingClientRect();
+          topInset = Math.max(topInset, sbr.bottom - rootRect.top + 12);
+        }
+      }
+
+      const cx = leftInset + Math.max(0, width - leftInset - rightInset) / 2;
+      const cy = topInset + Math.max(0, height - topInset - bottomInset) / 2;
+      return { cx, cy };
+    }
+
+    function flyToNode(node) {
+      if (!zoomBehavior || !node) return;
+      const targetScale = Math.max(1.45, Math.min(2.4, transform.k));
+      const { cx, cy } = getSafeViewportCenter();
+      const next = d3.zoomIdentity
+        .translate(cx - node.x * targetScale, cy - node.y * targetScale)
+        .scale(targetScale);
+      d3.select(canvas)
+        .transition()
+        .duration(420)
+        .ease(d3.easeCubicOut)
+        .call(zoomBehavior.transform, next);
+    }
+
+    function findNodeAtScreen(sx, sy, extraRadius) {
+      if (!transform) return null;
+      const [wx, wy] = transform.invert([sx, sy]);
+      const hitPad = (extraRadius || 6) / transform.k;
+      let best = null;
+      let bestDist = Infinity;
+
+      for (let i = visibleNodes.length - 1; i >= 0; i--) {
+        const n = visibleNodes[i];
+        const r = getNodeRadius(n) + hitPad;
+        const dx = wx - n.x;
+        const dy = wy - n.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= r * r && d2 < bestDist) {
+          bestDist = d2;
+          best = n;
+        }
+      }
+      return best;
+    }
+
+    function truncateLabel(text, maxLen) {
+      if (text.length <= maxLen) return text;
+      return text.slice(0, maxLen - 1).trimEnd() + "…";
+    }
+
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    // Main Canvas Render
+    function render() {
+      if (!transform || !theme) return;
+
+      const activeNode = hoveredNode || selectedNode;
+      const hasSearch = searchQuery.length > 0 && searchMatches.size > 0;
+      const hasFocus = Boolean(activeNode || hasSearch);
+      const targetMix = hasFocus ? 1 : 0;
+
+      if (Math.abs(focusMix - targetMix) > 0.01) {
+        focusMix += (targetMix - focusMix) * 0.22;
+        needsRender = true;
+      } else {
+        focusMix = targetMix;
+      }
+
+      const activeNeighbors = activeNode ? adjacency.get(activeNode.id) : null;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Background fill
+      ctx.fillStyle = theme.surface;
+      ctx.fillRect(0, 0, width, height);
+
+      // Adaptive subtle Obsidian-style dot grid
+      const k = transform.k;
+      const tx = transform.x;
+      const ty = transform.y;
+
+      let gridStep = 48;
+      while (gridStep * k < 24) gridStep *= 2;
+      while (gridStep * k > 76) gridStep /= 2;
+
+      const startWX = Math.floor(-tx / k / gridStep) * gridStep;
+      const endWX = Math.ceil((width - tx) / k / gridStep) * gridStep;
+      const startWY = Math.floor(-ty / k / gridStep) * gridStep;
+      const endWY = Math.ceil((height - ty) / k / gridStep) * gridStep;
+
+      ctx.fillStyle = theme.gridDot;
+      const dotSize = k > 2 ? 1.5 : 1.1;
+      for (let wx = startWX; wx <= endWX; wx += gridStep) {
+        const sx = wx * k + tx;
+        for (let wy = startWY; wy <= endWY; wy += gridStep) {
+          const sy = wy * k + ty;
+          ctx.fillRect(sx, sy, dotSize, dotSize);
+        }
+      }
+
+      // World-space transform for links & nodes
+      ctx.translate(tx, ty);
+      ctx.scale(k, k);
+
+      const highlightedLinks = [];
+      const normalLineW = Math.max(0.35, Math.min(1.5, 0.9 / k));
+      const activeLineW = Math.max(0.9, Math.min(3.2, 1.85 / k));
+      const dimLinkAlpha = 1 - focusMix * 0.84;
+
+      // 1) Draw background links
+      for (let i = 0; i < visibleLinks.length; i++) {
+        const l = visibleLinks[i];
+        const s = l.source;
+        const t = l.target;
+        if (!s || !t || typeof s.x !== "number" || typeof t.x !== "number") continue;
+
+        const isHighlighted =
+          (activeNode && (s.id === activeNode.id || t.id === activeNode.id)) ||
+          (!activeNode && hasSearch && (searchMatches.has(s.id) || searchMatches.has(t.id)));
+
+        if (isHighlighted) {
+          highlightedLinks.push(l);
+          continue;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = dimLinkAlpha;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(t.x, t.y);
+        ctx.strokeStyle = l.kind === "post" ? theme.linkPost : theme.linkTag;
+        ctx.lineWidth = l.kind === "post" ? normalLineW * 1.15 : normalLineW;
+        ctx.stroke();
+
+        if (settings.showArrows && l.kind === "post" && k >= 0.35) {
+          drawArrowhead(s, t, theme.linkPost, normalLineW * 1.15, k);
+        }
+        ctx.restore();
+      }
+
+      // 2) Draw highlighted links on top
+      for (let i = 0; i < highlightedLinks.length; i++) {
+        const l = highlightedLinks[i];
+        const s = l.source;
+        const t = l.target;
+        let strokeColor = theme.linkPostHighlight;
+        if (l.kind === "tag") {
+          const tagNode = s.isTag ? s : t;
+          strokeColor = getNodeColor(tagNode);
+        }
+
+        ctx.save();
+        ctx.globalAlpha = 0.25 + focusMix * 0.65;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(t.x, t.y);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = activeLineW;
+        ctx.stroke();
+
+        if ((settings.showArrows || l.kind === "post") && l.kind === "post") {
+          drawArrowhead(s, t, strokeColor, activeLineW, k);
+        }
+        ctx.restore();
+      }
+
+      // 3) Draw nodes (unfocused -> neighbors -> active)
+      const focusedNodes = [];
+      const dimNodeAlpha = 1 - focusMix * 0.85;
+
+      for (let i = 0; i < visibleNodes.length; i++) {
+        const n = visibleNodes[i];
+        const isActive = activeNode && n.id === activeNode.id;
+        const isNeighbor = activeNeighbors && activeNeighbors.has(n.id);
+        const isSearchMatch = hasSearch && searchMatches.has(n.id);
+
+        if (isActive || isNeighbor || isSearchMatch) {
+          focusedNodes.push({ n, isActive, isNeighbor, isSearchMatch });
+          continue;
+        }
+
+        drawNode(n, dimNodeAlpha, false, false, false, k);
+      }
+
+      // Sort focused nodes so active node draws very last (on top)
+      focusedNodes.sort((a, b) => (a.isActive ? 1 : 0) - (b.isActive ? 1 : 0));
+      for (let i = 0; i < focusedNodes.length; i++) {
+        const item = focusedNodes[i];
+        drawNode(item.n, 1, item.isActive, item.isNeighbor, item.isSearchMatch, k);
+      }
+
+      // 4) Draw crisp screen-space labels with collision avoidance
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawLabels(activeNode, activeNeighbors, hasSearch, k, tx, ty);
+
+      ctx.restore();
+    }
+
+    function drawArrowhead(s, t, color, lineW, k) {
+      const dx = t.x - s.x;
+      const dy = t.y - s.y;
+      const dist = Math.hypot(dx, dy);
+      const tr = getNodeRadius(t);
+      if (dist <= tr + 4 / k) return;
+
+      const angle = Math.atan2(dy, dx);
+      const tipX = t.x - (dx / dist) * (tr + 2 / k);
+      const tipY = t.y - (dy / dist) * (tr + 2 / k);
+      const headLen = Math.max(4, Math.min(12, 7.5 / k));
+
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(
+        tipX - headLen * Math.cos(angle - Math.PI / 6.5),
+        tipY - headLen * Math.sin(angle - Math.PI / 6.5)
+      );
+      ctx.lineTo(
+        tipX - headLen * Math.cos(angle + Math.PI / 6.5),
+        tipY - headLen * Math.sin(angle + Math.PI / 6.5)
+      );
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function drawNode(n, alpha, isActive, isNeighbor, isSearchMatch, k) {
+      const r = getNodeRadius(n);
+      const baseColor = getNodeColor(n);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Soft outer halo for active node or search match
+      if (isActive || isSearchMatch) {
+        const haloColor = isActive
+          ? n.isTag
+            ? baseColor
+            : theme.activeRing
+          : theme.searchRing;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r + 4.5 / k, 0, Math.PI * 2);
+        ctx.fillStyle = haloColor;
+        ctx.globalAlpha = alpha * 0.24;
+        ctx.fill();
+        ctx.globalAlpha = alpha;
+      }
+
+      // Main circle
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, isActive ? r * 1.15 : r, 0, Math.PI * 2);
+      ctx.fillStyle = !n.isTag && (isActive || isNeighbor) ? theme.postHighlightFill : baseColor;
+      ctx.fill();
+
+      // Crisp border stroke
+      const strokeW = isActive
+        ? Math.max(1.2, 2.1 / k)
+        : isSearchMatch
+          ? Math.max(1.1, 1.8 / k)
+          : Math.max(0.5, 1.0 / k);
+
+      ctx.lineWidth = strokeW;
+      ctx.strokeStyle = isActive
+        ? n.isTag
+          ? theme.labelTag
+          : theme.activeRing
+        : isSearchMatch
+          ? theme.searchRing
+          : n.isTag
+            ? theme.tagStroke
+            : theme.postStroke;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawLabels(activeNode, activeNeighbors, hasSearch, k, tx, ty) {
+      const fade = settings.textFade;
+      const candidates = [];
+
+      for (let i = 0; i < visibleNodes.length; i++) {
+        const n = visibleNodes[i];
+        const sx = n.x * k + tx;
+        const sy = n.y * k + ty;
+        if (sx < -140 || sx > width + 140 || sy < -60 || sy > height + 60) continue;
+
+        const isActive = activeNode && n.id === activeNode.id;
+        const isNeighbor = activeNeighbors && activeNeighbors.has(n.id);
+        const isMatch = hasSearch && searchMatches.has(n.id);
+
+        let alpha = 0;
+        let priority = 0;
+
+        if (isActive) {
+          alpha = 1;
+          priority = 10000;
+        } else if (isMatch) {
+          alpha = 1;
+          priority = 7000 + n.degree;
+        } else if (isNeighbor) {
+          alpha = 0.25 + focusMix * 0.72;
+          priority = 5000 + (n.isTag ? 500 : 0) + n.degree;
+        } else if (n.isTag) {
+          // Tags fade in cleanly as you zoom; big hub tags stay legible even when zoomed out
+          const hubBonus = Math.min(0.18, Math.sqrt(n.degree) * 0.036);
+          const start = Math.max(0.08, 0.24 * fade - hubBonus);
+          const end = start + 0.26 * fade;
+          alpha = smoothstep(start, end, k) * (1 - focusMix * 0.85);
+          priority = 1000 + n.degree * 10;
+        } else {
+          // Post labels fade in when zoomed in
+          const start = 0.92 * fade;
+          const end = 1.62 * fade;
+          alpha = smoothstep(start, end, k) * (1 - focusMix * 0.88);
+          priority = n.degree;
+        }
+
+        if (alpha > 0.04) {
+          candidates.push({ n, sx, sy, alpha, priority, isActive, isNeighbor, isMatch });
+        }
+      }
+
+      if (!candidates.length) return;
+
+      candidates.sort((a, b) => b.priority - a.priority);
+
+      const placedBoxes = [];
+      const padX = 6;
+      const padY = 3;
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.lineJoin = "round";
+
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        const n = c.n;
+        const isTag = n.isTag;
+
+        const fontSize = isTag
+          ? Math.max(11, Math.min(14.5, 10.5 + k * 1.5))
+          : Math.max(10, Math.min(13, 9.5 + k * 1.15));
+        const fontWeight = isTag || c.isActive ? "600" : "400";
+        ctx.font = `${fontWeight} ${fontSize.toFixed(1)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+        const maxChars = c.isActive ? 48 : isTag ? 28 : 32;
+        const label = truncateLabel(n.title, maxChars);
+        const textW = ctx.measureText(label).width;
+        const screenR = getNodeRadius(n) * k;
+        const labelY = c.sy + screenR + 5;
+
+        const box = {
+          x1: c.sx - textW / 2 - padX,
+          y1: labelY - padY,
+          x2: c.sx + textW / 2 + padX,
+          y2: labelY + fontSize + padY,
+        };
+
+        // Always render the active node's label; collision-check everything else
+        if (!c.isActive) {
+          let overlaps = false;
+          for (let j = 0; j < placedBoxes.length; j++) {
+            const b = placedBoxes[j];
+            if (box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (overlaps) continue;
+        }
+
+        placedBoxes.push(box);
+
+        ctx.save();
+        ctx.globalAlpha = c.alpha;
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = theme.labelHalo;
+        ctx.strokeText(label, c.sx, labelY);
+        ctx.fillStyle = isTag || c.isActive ? theme.labelTag : theme.labelPost;
+        ctx.fillText(label, c.sx, labelY);
+        ctx.restore();
+      }
+    }
+
+    function requestRender() {
+      needsRender = true;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(renderLoop);
+      }
+    }
+
+    function renderLoop() {
+      rafId = null;
+      if (needsRender) {
+        needsRender = false;
+        render();
+        if (needsRender) {
+          rafId = requestAnimationFrame(renderLoop);
+        }
+      }
+    }
+
+    // Tooltip
+    function showTooltip(node, sx, sy) {
+      if (!node || draggedNode) {
+        hideTooltip();
+        return;
+      }
+      const neighbors = adjacency.get(node.id);
+      const count = neighbors ? neighbors.size : 0;
+      const sub = node.isTag
+        ? `Tag · ${count} ${count === 1 ? "post" : "posts"} · Click to inspect`
+        : `${count} ${count === 1 ? "connection" : "connections"}`;
+
+      tooltipEl.innerHTML = "";
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "bg-tooltip-title";
+      titleDiv.textContent = node.title;
+      const subDiv = document.createElement("div");
+      subDiv.className = "bg-tooltip-sub";
+      subDiv.textContent = sub;
+      tooltipEl.appendChild(titleDiv);
+      tooltipEl.appendChild(subDiv);
+
+      tooltipEl.classList.add("is-visible");
+
+      const tw = tooltipEl.offsetWidth || 180;
+      const th = tooltipEl.offsetHeight || 44;
+      let left = sx + 14;
+      let top = sy - th - 10;
+      if (left + tw > width - 12) left = sx - tw - 14;
+      if (left < 12) left = 12;
+      if (top < 12) top = sy + 18;
+      if (top + th > height - 12) top = height - th - 12;
+
+      tooltipEl.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     }
 
     function hideTooltip() {
-      tooltip.style.opacity = "0";
+      tooltipEl.classList.remove("is-visible");
     }
 
-    // Create a drag behavior for nodes
-    function drag(simulation) {
-      function dragstarted(event) {
-        if (!event.active) simulation.alphaTarget(0.3).restart();
-        event.subject.fx = event.subject.x;
-        event.subject.fy = event.subject.y;
-        isDragging = true;
-      }
-
-      function dragged(event) {
-        event.subject.fx = event.x;
-        event.subject.fy = event.y;
-      }
-
-      function dragended(event) {
-        if (!event.active) simulation.alphaTarget(0);
-        event.subject.fx = null;
-        event.subject.fy = null;
-        setTimeout(() => {
-          isDragging = false;
-        }, 100);
-      }
-
-      return d3
-        .drag()
-        .on("start", dragstarted)
-        .on("drag", dragged)
-        .on("end", dragended);
-    }
-
-    function processHugoData(data) {
-      const postNodes = data.map((post, index) => ({
-        id: "post-" + index,
-        title: post.title,
-        permalink: post.permalink,
-        link: post.link || post.permalink,
-        tags: post.tags || [],
-        isTag: false,
-      }));
-
-      // Collect all unique tags
-      const allTags = new Set();
-      postNodes.forEach((post) => {
-        if (post.tags && post.tags.length > 0) {
-          post.tags.forEach((tag) => allTags.add(tag));
-        }
-      });
-
-      // Create tag nodes
-      const tagNodes = Array.from(allTags).map((tag) => ({
-        id: "tag-" + tag.replace(/\s+/g, "-").toLowerCase(),
-        title: tag,
-        isTag: true,
-        colorIndex: 0, // Default color index, will be updated by graph coloring
-      }));
-
-      // Create links from posts to their tags
-      const links = [];
-      postNodes.forEach((post) => {
-        if (post.tags && post.tags.length > 0) {
-          post.tags.forEach((tag) => {
-            const tagId = "tag-" + tag.replace(/\s+/g, "-").toLowerCase();
-            links.push({
-              source: tagId,
-              target: post.id,
-              value: 1,
-            });
-          });
-        }
-      });
-
-      // Create tag-to-tag adjacency map for graph coloring
-      const tagAdjacencyMap = createTagAdjacencyMap(tagNodes, links);
-
-      // Apply graph coloring algorithm to assign colors to tag nodes
-      applyGraphColoring(tagNodes, tagAdjacencyMap);
-
-      // Combine post and tag nodes
-      const nodes = [...tagNodes, ...postNodes];
-
-      return { nodes, links };
-    }
-
-    // Create an adjacency map for tag nodes that are connected to the same posts
-    function createTagAdjacencyMap(tagNodes, links) {
-      const tagIds = tagNodes.map((tag) => tag.id);
-      const adjacencyMap = {};
-
-      // Initialize adjacency map for each tag
-      tagIds.forEach((tagId) => {
-        adjacencyMap[tagId] = new Set();
-      });
-
-      // Find post nodes
-      const postToTagsMap = {};
-
-      // For each link, store which tag is connected to which post
-      links.forEach((link) => {
-        const sourceId = link.source.id || link.source;
-        const targetId = link.target.id || link.target;
-
-        // If source is a tag and target is a post
-        if (sourceId.startsWith("tag-") && !targetId.startsWith("tag-")) {
-          if (!postToTagsMap[targetId]) {
-            postToTagsMap[targetId] = [];
-          }
-          postToTagsMap[targetId].push(sourceId);
-        }
-      });
-
-      // For each post, add all its connected tags as "adjacent" to each other
-      Object.values(postToTagsMap).forEach((connectedTags) => {
-        if (connectedTags.length > 1) {
-          // For each tag, add all other tags connected to the same post as adjacent
-          for (let i = 0; i < connectedTags.length; i++) {
-            for (let j = 0; j < connectedTags.length; j++) {
-              if (i !== j) {
-                adjacencyMap[connectedTags[i]].add(connectedTags[j]);
-              }
-            }
-          }
-        }
-      });
-
-      return adjacencyMap;
-    }
-
-    // Apply a greedy graph coloring algorithm to assign colors to tag nodes
-    function applyGraphColoring(tagNodes, adjacencyMap) {
-      // Sort nodes by degree (number of connections) for better coloring
-      const sortedTags = [...tagNodes].sort((a, b) => {
-        const degreeA = adjacencyMap[a.id] ? adjacencyMap[a.id].size : 0;
-        const degreeB = adjacencyMap[b.id] ? adjacencyMap[b.id].size : 0;
-        return degreeB - degreeA; // Sort by degree (descending)
-      });
-
-      // For each tag node, assign the lowest possible color index
-      sortedTags.forEach((tagNode) => {
-        const usedColors = new Set();
-
-        // Check colors used by adjacent tags
-        if (adjacencyMap[tagNode.id]) {
-          adjacencyMap[tagNode.id].forEach((adjacentTagId) => {
-            // Find the adjacent tag node and its color
-            const adjacentTag = tagNodes.find((t) => t.id === adjacentTagId);
-            if (adjacentTag && adjacentTag.colorIndex !== undefined) {
-              usedColors.add(adjacentTag.colorIndex);
-            }
-          });
-        }
-
-        // Find the lowest unused color index
-        let colorIndex = 0;
-        while (usedColors.has(colorIndex)) {
-          colorIndex++;
-        }
-        tagNode.colorIndex = colorIndex % colorPalette.length;
-      });
-    }
-
-    function loadGraphData() {
-      // TODO: somehow get internal post links in the content so we can do post -> post links
-      {{ $data := slice -}}
-      {{- range .Site.RegularPages -}}
-        {{- $tags := .Params.tags | default slice -}}
-        {{- $data = $data | append (dict "title" .Title "permalink" .Permalink "link" .RelPermalink "tags" $tags) -}}
-      {{- end -}}
-      const data = JSON.parse({{ $data | jsonify }});
-
-      graphData = processHugoData(data);
-      initGraph();
-    }
-
-    // Handle window resize
-    window.addEventListener("resize", () => {
-      if (simulation) {
-        initGraph();
-      }
-    });
-
-    // Load D3.js if not already loaded
-    function loadScript(url, callback) {
-      if (typeof d3 !== "undefined") {
-        callback();
+    // Inspector Card
+    function setSelectedNode(node) {
+      selectedNode = node;
+      if (!node) {
+        inspectorEl.hidden = true;
+        requestRender();
         return;
       }
 
+      const color = getNodeColor(node);
+      inspectorDot.style.backgroundColor = color;
+      inspectorBadge.textContent = node.isTag ? "Tag" : "Post";
+      inspectorTitle.textContent = node.title;
+      inspectorOpen.href = node.url || "#";
+      inspectorOpen.textContent = node.isTag ? "Open Tag ↗" : "Open Post ↗";
+
+      const neighborIds = Array.from(adjacency.get(node.id) || []);
+      const nodeMap = new Map(visibleNodes.map((n) => [n.id, n]));
+      const neighbors = neighborIds
+        .map((id) => nodeMap.get(id))
+        .filter(Boolean)
+        .sort((a, b) => {
+          if (a.isTag !== b.isTag) return a.isTag ? -1 : 1;
+          return a.title.localeCompare(b.title);
+        });
+
+      if (node.isTag) {
+        inspectorMeta.textContent = `${neighbors.length} ${neighbors.length === 1 ? "post" : "posts"} tagged`;
+      } else {
+        const tagCount = neighbors.filter((n) => n.isTag).length;
+        const postCount = neighbors.length - tagCount;
+        const parts = [];
+        if (tagCount) parts.push(`${tagCount} ${tagCount === 1 ? "tag" : "tags"}`);
+        if (postCount) parts.push(`${postCount} linked ${postCount === 1 ? "post" : "posts"}`);
+        inspectorMeta.textContent = parts.length ? parts.join(" · ") : "No connections";
+      }
+
+      inspectorLinksEl.innerHTML = "";
+      neighbors.forEach((nb) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bg-inspector-link-item";
+        const dot = document.createElement("span");
+        dot.className = "bg-search-item-dot";
+        dot.style.backgroundColor = getNodeColor(nb);
+        const label = document.createElement("span");
+        label.textContent = nb.title;
+        btn.appendChild(dot);
+        btn.appendChild(label);
+        btn.addEventListener("click", () => {
+          setSelectedNode(nb);
+          flyToNode(nb);
+        });
+        inspectorLinksEl.appendChild(btn);
+      });
+
+      inspectorEl.hidden = false;
+      requestRender();
+    }
+
+    // Search
+    function updateSearch(query) {
+      searchQuery = query.trim();
+      searchClearBtn.hidden = searchQuery.length === 0;
+      searchMatches.clear();
+      searchResultsList = [];
+      activeSearchIdx = -1;
+
+      if (!searchQuery) {
+        searchResultsEl.hidden = true;
+        searchResultsEl.innerHTML = "";
+        requestRender();
+        return;
+      }
+
+      const q = searchQuery.toLowerCase();
+      const matched = visibleNodes
+        .filter((n) => n.title.toLowerCase().includes(q))
+        .sort((a, b) => {
+          const aStarts = a.title.toLowerCase().startsWith(q) ? 1 : 0;
+          const bStarts = b.title.toLowerCase().startsWith(q) ? 1 : 0;
+          if (aStarts !== bStarts) return bStarts - aStarts;
+          if (a.isTag !== b.isTag) return a.isTag ? -1 : 1;
+          return b.degree - a.degree;
+        });
+
+      matched.forEach((n) => searchMatches.add(n.id));
+      searchResultsList = matched.slice(0, 12);
+
+      searchResultsEl.innerHTML = "";
+      if (!searchResultsList.length) {
+        const empty = document.createElement("div");
+        empty.className = "bg-search-empty";
+        empty.textContent = "No matching posts or tags";
+        searchResultsEl.appendChild(empty);
+      } else {
+        searchResultsList.forEach((n, idx) => {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = "bg-search-item";
+          item.setAttribute("role", "option");
+
+          const dot = document.createElement("span");
+          dot.className = "bg-search-item-dot";
+          dot.style.backgroundColor = getNodeColor(n);
+
+          const title = document.createElement("span");
+          title.className = "bg-search-item-title";
+          title.textContent = n.title;
+
+          const kind = document.createElement("span");
+          kind.className = "bg-search-item-kind";
+          kind.textContent = n.isTag ? `Tag (${n.degree})` : "Post";
+
+          item.appendChild(dot);
+          item.appendChild(title);
+          item.appendChild(kind);
+          item.addEventListener("click", () => selectSearchResult(idx));
+          searchResultsEl.appendChild(item);
+        });
+      }
+
+      searchResultsEl.hidden = false;
+      requestRender();
+    }
+
+    function selectSearchResult(idx) {
+      const node = searchResultsList[idx];
+      if (!node) return;
+      searchResultsEl.hidden = true;
+      setSelectedNode(node);
+      flyToNode(node);
+    }
+
+    function highlightSearchItem(idx) {
+      const items = searchResultsEl.querySelectorAll(".bg-search-item");
+      items.forEach((el, i) => el.classList.toggle("is-active", i === idx));
+      if (items[idx]) items[idx].scrollIntoView({ block: "nearest" });
+    }
+
+    // Canvas Resize (preserves camera center and never resets simulation)
+    function resizeCanvas() {
+      const rect = rootEl.getBoundingClientRect();
+      const newW = Math.max(200, Math.round(rect.width));
+      const newH = Math.max(200, Math.round(rect.height));
+      const newDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+      if (newW === width && newH === height && newDpr === dpr) return;
+
+      const prevW = width;
+      const prevH = height;
+      width = newW;
+      height = newH;
+      dpr = newDpr;
+
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+
+      if (transform && zoomBehavior && prevW > 0 && prevH > 0) {
+        const dx = (width - prevW) / 2;
+        const dy = (height - prevH) / 2;
+        const next = d3.zoomIdentity
+          .translate(transform.x + dx, transform.y + dy)
+          .scale(transform.k);
+        d3.select(canvas).call(zoomBehavior.transform, next);
+      } else {
+        requestRender();
+      }
+    }
+
+    function setFullscreen(nextState) {
+      isFullscreen = Boolean(nextState);
+      containerEl.classList.toggle("is-fullscreen", isFullscreen);
+      document.body.style.overflow = isFullscreen ? "hidden" : "";
+      fsEnterIcon.hidden = isFullscreen;
+      fsExitIcon.hidden = !isFullscreen;
+      requestAnimationFrame(() => {
+        resizeCanvas();
+      });
+    }
+
+    function bindInteractions() {
+      const canvasSel = d3.select(canvas);
+
+      // Drag behavior for individual nodes (registered before zoom)
+      let dragStartPos = null;
+      let dragMoved = false;
+      let dragPointerType = "mouse";
+
+      const dragBehavior = d3
+        .drag()
+        .filter((event) => {
+          if (event.ctrlKey || event.button) return false;
+          if (event.touches && event.touches.length > 1) return false;
+          return true;
+        })
+        .subject((event) => {
+          const isTouch = event.sourceEvent
+            ? event.sourceEvent.pointerType === "touch" ||
+              Boolean(event.sourceEvent.touches)
+            : false;
+          const [sx, sy] = d3.pointer(event.sourceEvent || event, canvas);
+          return findNodeAtScreen(sx, sy, isTouch ? 14 : 6);
+        })
+        .on("start", (event) => {
+          const src = event.sourceEvent;
+          dragPointerType =
+            src && (src.pointerType === "touch" || src.touches) ? "touch" : "mouse";
+          draggedNode = event.subject;
+          dragMoved = false;
+          dragStartPos = d3.pointer(src || event, canvas);
+          hideTooltip();
+          canvas.classList.add("is-grabbing");
+          if (!event.active) simulation.alphaTarget(0.28).restart();
+          draggedNode.fx = draggedNode.x;
+          draggedNode.fy = draggedNode.y;
+        })
+        .on("drag", (event) => {
+          const [sx, sy] = d3.pointer(event.sourceEvent || event, canvas);
+          if (
+            !dragMoved &&
+            dragStartPos &&
+            Math.hypot(sx - dragStartPos[0], sy - dragStartPos[1]) > 5
+          ) {
+            dragMoved = true;
+          }
+          const [wx, wy] = transform.invert([sx, sy]);
+          draggedNode.fx = wx;
+          draggedNode.fy = wy;
+          requestRender();
+        })
+        .on("end", (event) => {
+          const node = draggedNode;
+          canvas.classList.remove("is-grabbing");
+          if (!event.active) simulation.alphaTarget(0);
+          if (node) {
+            node.fx = null;
+            node.fy = null;
+          }
+          draggedNode = null;
+
+          if (!dragMoved && node) {
+            handleNodeClick(node, dragPointerType);
+          }
+          requestRender();
+        });
+
+      // Zoom & Pan behavior (allows zooming far out to 0.08x and in to 8x)
+      zoomBehavior = d3
+        .zoom()
+        .scaleExtent([0.08, 8])
+        .on("start", (event) => {
+          if (event.sourceEvent && event.sourceEvent.type === "mousedown") {
+            canvas.classList.add("is-grabbing");
+          }
+        })
+        .on("zoom", (event) => {
+          transform = event.transform;
+          requestRender();
+        })
+        .on("end", () => {
+          canvas.classList.remove("is-grabbing");
+        });
+
+      canvasSel.call(dragBehavior).call(zoomBehavior);
+
+      // Double-click empty space to fit graph to view
+      canvasSel.on("dblclick.zoom", null);
+      canvas.addEventListener("dblclick", (event) => {
+        const [sx, sy] = d3.pointer(event, canvas);
+        const node = findNodeAtScreen(sx, sy, 6);
+        if (node) {
+          if (node.url) window.open(node.url, "_blank", "noopener");
+        } else {
+          fitToView(true);
+        }
+      });
+
+      // Track background click to deselect
+      let downPos = null;
+      canvas.addEventListener("pointerdown", (e) => {
+        downPos = [e.clientX, e.clientY];
+      });
+      canvas.addEventListener("click", (e) => {
+        if (
+          downPos &&
+          Math.hypot(e.clientX - downPos[0], e.clientY - downPos[1]) > 5
+        ) {
+          return;
+        }
+        const [sx, sy] = d3.pointer(e, canvas);
+        const node = findNodeAtScreen(sx, sy, 6);
+        if (!node) {
+          if (selectedNode) setSelectedNode(null);
+          if (!settingsPanelEl.hidden) toggleSettings(false);
+          searchResultsEl.hidden = true;
+        }
+      });
+
+      // Pointer hover
+      canvas.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "touch" || draggedNode) return;
+        const [sx, sy] = d3.pointer(e, canvas);
+        const hit = findNodeAtScreen(sx, sy, 6);
+        if (hit !== hoveredNode) {
+          hoveredNode = hit;
+          canvas.classList.toggle("is-pointer", Boolean(hit));
+          requestRender();
+        }
+        if (hit) {
+          showTooltip(hit, sx, sy);
+        } else {
+          hideTooltip();
+        }
+      });
+
+      canvas.addEventListener("pointerleave", () => {
+        if (hoveredNode) {
+          hoveredNode = null;
+          canvas.classList.remove("is-pointer");
+          requestRender();
+        }
+        hideTooltip();
+      });
+
+      // Camera control buttons
+      rootEl.querySelectorAll(".bg-controls [data-action]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const action = btn.getAttribute("data-action");
+          if (action === "zoom-in") {
+            canvasSel.transition().duration(220).call(zoomBehavior.scaleBy, 1.45);
+          } else if (action === "zoom-out") {
+            canvasSel.transition().duration(220).call(zoomBehavior.scaleBy, 1 / 1.45);
+          } else if (action === "fit") {
+            fitToView(true);
+          } else if (action === "fullscreen") {
+            setFullscreen(!isFullscreen);
+          }
+        });
+      });
+
+      // Search events
+      searchInput.addEventListener("input", () => updateSearch(searchInput.value));
+      searchInput.addEventListener("focus", () => {
+        if (searchQuery) searchResultsEl.hidden = false;
+      });
+      searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (!searchResultsList.length) return;
+          activeSearchIdx = (activeSearchIdx + 1) % searchResultsList.length;
+          highlightSearchItem(activeSearchIdx);
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (!searchResultsList.length) return;
+          activeSearchIdx =
+            (activeSearchIdx - 1 + searchResultsList.length) % searchResultsList.length;
+          highlightSearchItem(activeSearchIdx);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (searchResultsList.length) {
+            selectSearchResult(activeSearchIdx >= 0 ? activeSearchIdx : 0);
+          }
+        } else if (e.key === "Escape") {
+          searchResultsEl.hidden = true;
+          searchInput.blur();
+        }
+      });
+      searchClearBtn.addEventListener("click", () => {
+        searchInput.value = "";
+        updateSearch("");
+        searchInput.focus();
+      });
+
+      // Settings panel
+      function toggleSettings(force) {
+        const next = typeof force === "boolean" ? force : settingsPanelEl.hidden;
+        settingsPanelEl.hidden = !next;
+        settingsToggleBtn.setAttribute("aria-expanded", String(next));
+      }
+
+      settingsToggleBtn.addEventListener("click", () => toggleSettings());
+
+      settingsPanelEl.querySelectorAll("[data-setting]").forEach((input) => {
+        const key = input.getAttribute("data-setting");
+        const out = settingsPanelEl.querySelector(`[data-output="${key}"]`);
+
+        input.addEventListener("input", () => {
+          if (input.type === "checkbox") {
+            settings[key] = input.checked;
+            if (key === "showTags" || key === "showPostLinks" || key === "showOrphans") {
+              applyFilters(false);
+            } else {
+              requestRender();
+            }
+          } else {
+            const val = parseFloat(input.value);
+            settings[key] = val;
+            if (out) out.textContent = key === "centerForce" ? val.toFixed(3) : val.toFixed(2);
+            if (key === "repelForce" || key === "linkDistance" || key === "centerForce") {
+              configureForces();
+              simulation.alpha(0.42).restart();
+            } else if (key === "nodeScale") {
+              configureForces();
+              simulation.alpha(0.18).restart();
+              requestRender();
+            } else {
+              requestRender();
+            }
+          }
+        });
+      });
+
+      settingsResetBtn.addEventListener("click", () => {
+        Object.assign(settings, DEFAULT_SETTINGS);
+        syncSettingsUI();
+        applyFilters(false);
+      });
+
+      // Inspector controls
+      inspectorClose.addEventListener("click", () => setSelectedNode(null));
+      inspectorCenter.addEventListener("click", () => {
+        if (selectedNode) flyToNode(selectedNode);
+      });
+
+      // Keyboard shortcuts (scoped to graph or fullscreen)
+      document.addEventListener("keydown", (e) => {
+        const inInput =
+          document.activeElement &&
+          (document.activeElement.tagName === "INPUT" ||
+            document.activeElement.tagName === "TEXTAREA");
+
+        if (e.key === "Escape") {
+          if (!settingsPanelEl.hidden) {
+            toggleSettings(false);
+          } else if (selectedNode) {
+            setSelectedNode(null);
+          } else if (isFullscreen) {
+            setFullscreen(false);
+          }
+          return;
+        }
+
+        if (inInput) return;
+        const graphFocused =
+          isFullscreen ||
+          rootEl.contains(document.activeElement) ||
+          rootEl.matches(":hover");
+        if (!graphFocused) return;
+
+        if (e.key === "+" || e.key === "=") {
+          e.preventDefault();
+          canvasSel.transition().duration(200).call(zoomBehavior.scaleBy, 1.35);
+        } else if (e.key === "-") {
+          e.preventDefault();
+          canvasSel.transition().duration(200).call(zoomBehavior.scaleBy, 1 / 1.35);
+        } else if (e.key === "0") {
+          e.preventDefault();
+          fitToView(true);
+        } else if (e.key === "f" || e.key === "F") {
+          e.preventDefault();
+          setFullscreen(!isFullscreen);
+        } else if (e.key === "/") {
+          e.preventDefault();
+          searchInput.focus();
+        }
+      });
+
+      // Observe container resizes smoothly (no simulation reset!)
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(() => resizeCanvas());
+        ro.observe(rootEl);
+      } else {
+        window.addEventListener("resize", resizeCanvas);
+      }
+
+      // Observe light/dark theme switching
+      const mo = new MutationObserver(() => {
+        theme = computeTheme();
+        if (selectedNode) setSelectedNode(selectedNode);
+        requestRender();
+      });
+      mo.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme", "class"],
+      });
+      if (window.matchMedia) {
+        window
+          .matchMedia("(prefers-color-scheme: light)")
+          .addEventListener("change", () => {
+            theme = computeTheme();
+            requestRender();
+          });
+      }
+    }
+
+    function handleNodeClick(node, pointerType) {
+      if (pointerType === "touch") {
+        // Touch UX: first tap inspects; tapping already-selected node opens it
+        if (selectedNode && selectedNode.id === node.id) {
+          if (node.url) window.open(node.url, "_blank", "noopener");
+        } else {
+          setSelectedNode(node);
+        }
+        return;
+      }
+
+      // If clicking a node adjacent to the currently active/opened node, inspect it instead of opening
+      if (selectedNode && selectedNode.id !== node.id) {
+        const selectedNeighbors = adjacency.get(selectedNode.id);
+        if (selectedNeighbors && selectedNeighbors.has(node.id)) {
+          setSelectedNode(node);
+          return;
+        }
+      }
+
+      // Desktop UX: tags toggle inspector; posts open unless already inspecting an adjacent node
+      if (!node.isTag) {
+        if (node.url) window.open(node.url, "_blank", "noopener");
+      } else {
+        if (selectedNode && selectedNode.id === node.id) {
+          setSelectedNode(null);
+        } else {
+          setSelectedNode(node);
+        }
+      }
+    }
+
+    function syncSettingsUI() {
+      settingsPanelEl.querySelectorAll("[data-setting]").forEach((input) => {
+        const key = input.getAttribute("data-setting");
+        const out = settingsPanelEl.querySelector(`[data-output="${key}"]`);
+        if (input.type === "checkbox") {
+          input.checked = Boolean(settings[key]);
+        } else {
+          input.value = String(settings[key]);
+          if (out) {
+            out.textContent =
+              key === "centerForce"
+                ? Number(settings[key]).toFixed(3)
+                : Number(settings[key]).toFixed(2);
+          }
+        }
+      });
+    }
+
+    function boot() {
+      theme = computeTheme();
+      transform = d3.zoomIdentity;
+
+      const built = buildGraphData(rawPosts);
+      allNodes = built.nodes;
+      allLinks = built.links;
+
+      syncSettingsUI();
+      resizeCanvas();
+      bindInteractions();
+      applyFilters(true);
+
+      loadingEl.classList.add("is-hidden");
+      setTimeout(() => {
+        loadingEl.hidden = true;
+      }, 260);
+    }
+
+    function loadScript(url, cb) {
+      if (typeof d3 !== "undefined") {
+        cb();
+        return;
+      }
+      const existing = document.querySelector(`script[src="${url}"]`);
+      if (existing) {
+        existing.addEventListener("load", cb, { once: true });
+        return;
+      }
       const script = document.createElement("script");
       script.type = "text/javascript";
       script.src = url;
-      script.onload = callback;
+      script.onload = cb;
+      script.onerror = () => {
+        loadingEl.textContent = "Failed to load graph library.";
+      };
       document.head.appendChild(script);
     }
 
-    loadScript(
-      "https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js",
-      loadGraphData,
-    );
+    loadScript("https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js", boot);
   })();
 </script>

@@ -8,14 +8,14 @@
 --link-state-color: #00bfff;
 --link-state-border-color: #48d1ff;
 
---thead-bg-color: #283f57;
---table-border-color: lightgrey;
+--thead-bg-color: #1e2a38;
+--table-border-color: #3b4b5e;
 
 --nav-bg-color: #181818;
 --nav-link-color: #b6b6b6;
 
---pre-color: #fff;
---pre-bg-color: #262930;
+--pre-color: #e6e6e6;
+--pre-bg-color: #1e1e1e;
 
 --bq-color: #ccc;
 --hr-color: #333;
@@ -30,3 +30,9 @@
 
 --svg-color: #ccc;
 --svg-state-color:#ff5858;
+
+--archive-bg-color: rgba(245, 158, 11, 0.09);
+--archive-border-color: rgba(245, 158, 11, 0.36);
+--archive-accent-color: #fbbf24;
+--archive-badge-bg: rgba(245, 158, 11, 0.16);
+--archive-text-color: #e6e0d4;

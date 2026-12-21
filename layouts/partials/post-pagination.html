@@ -1,15 +1,22 @@
-{{ if or ( .PrevInSection ) ( .NextInSection ) }}
+{{- $next := false -}}
+{{- $prev := false -}}
+{{- with .CurrentSection -}}
+    {{- $visible := partial "visible-pages.html" .RegularPages -}}
+    {{- $next = $visible.Next $ -}}
+    {{- $prev = $visible.Prev $ -}}
+{{- end -}}
+{{ if or $prev $next }}
     {{ $toNewPostMessage := i18n "toNewPost" }}
     {{ $toOldPostMessage := i18n "toOldPost" }}
     <div class="pagination post-pagination">
-        <div class="left pagination-item {{ if not .NextInSection }}disabled{{ end }}">
-            {{ if .NextInSection }}
-                <a title="{{ .NextInSection.Title | default $toNewPostMessage | markdownify }}" href="{{ .NextInSection.RelPermalink }}">{{ .NextInSection.Title | default $toNewPostMessage | markdownify }}</a>
+        <div class="left pagination-item {{ if not $next }}disabled{{ end }}">
+            {{ if $next }}
+                <a title="{{ $next.Title | default $toNewPostMessage | markdownify }}" href="{{ $next.RelPermalink }}">{{ $next.Title | default $toNewPostMessage | markdownify }}</a>
             {{ end }}
         </div>
-        <div class="right pagination-item {{ if not .PrevInSection }}disabled{{ end }}">
-            {{ if .PrevInSection }}
-                <a title="{{ .PrevInSection.Title | default $toOldPostMessage | markdownify }}" href="{{ .PrevInSection.RelPermalink }}">{{ .PrevInSection.Title | default $toOldPostMessage | markdownify }}</a>
+        <div class="right pagination-item {{ if not $prev }}disabled{{ end }}">
+            {{ if $prev }}
+                <a title="{{ $prev.Title | default $toOldPostMessage | markdownify }}" href="{{ $prev.RelPermalink }}">{{ $prev.Title | default $toOldPostMessage | markdownify }}</a>
             {{ end }}
         </div>
     </div>

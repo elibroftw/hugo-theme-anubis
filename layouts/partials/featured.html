@@ -80,7 +80,7 @@
                             {{- with .label }}
                             <span class="featured-label">{{ . }}</span>
                             {{- end }}
-                            <h1 class="p-name post-title{{ if $page.Params.favorite }} favorite{{end}}{{ if $page.Params.draft }} draft{{end}}"><a class="u-url" href="{{ $page.RelPermalink }}">{{ trim $title " " | markdownify }}</a></h1>
+                            <h1 class="p-name post-title{{ if $page.Params.favorite }} favorite{{end}}{{ if $page.Draft }} draft{{end}}"><a class="u-url" href="{{ $page.RelPermalink }}">{{ trim $title " " | markdownify }}</a></h1>
                             {{ partial "post-language-switcher.html" $page }}
                         </header>
                     </div>

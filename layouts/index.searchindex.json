@@ -1,5 +1,5 @@
 {{- $pages := where site.RegularPages "Type" "in" site.Params.mainSections -}}
-{{- $pages = where $pages "Params.hidden" "!=" true -}}
+{{- $pages = partial "visible-pages.html" $pages -}}
 {{- $pages = where $pages "Params.authorPage" "!=" true -}}
 [
 {{- range $i, $p := $pages }}

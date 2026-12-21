@@ -84,3 +84,15 @@ searchResultMany:
 
 searchResultTruncated:
   other: "__COUNT__ results for “__QUERY__” (showing first __SHOWN__)."
+
+archived:
+  other: "Archived"
+
+archivedPost:
+  other: "Archived post"
+
+archivedBannerTitle:
+  other: "This post has been archived"
+
+archivedDefaultReason:
+  other: "This post is preserved for historical reference and may no longer be up to date."

@@ -1,0 +1,5 @@
+{{- $pages := . -}}
+{{- $hidden := where $pages "Params.hidden" "eq" true -}}
+{{- $archivedBool := where $pages "Params.archived" "eq" true -}}
+{{- $archivedStr := where $pages "Params.archived" "like" `\S` -}}
+{{- return ($pages | complement $hidden $archivedBool $archivedStr) -}}

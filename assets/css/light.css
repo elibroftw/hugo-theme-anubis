@@ -8,8 +8,8 @@
 --link-state-color: #a31d1d;
 --link-state-border-color: rgba(163, 29, 29, .5);
 
---thead-bg-color: lightgrey;
---table-border-color: lightgrey;
+--thead-bg-color: #f2f4f7;
+--table-border-color: #d0d5dd;
 
 --nav-bg-color: #fafafa;
 --nav-link-color: #696969;
@@ -30,3 +30,9 @@
 
 --svg-color: #333;
 --svg-state-color: #a31d1d;
+
+--archive-bg-color: #fffbeb;
+--archive-border-color: #f59e0b;
+--archive-accent-color: #b45309;
+--archive-badge-bg: #fef3c7;
+--archive-text-color: #451a03;

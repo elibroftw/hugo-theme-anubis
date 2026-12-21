@@ -1,6 +1,6 @@
 {{- $pctx := . -}}
 {{- if .IsHome -}}{{ $pctx = .Site }}{{- end -}}
-{{- $pages := where (where $pctx.RegularPages ".Params.disableFeed" "!=" true) "Params.hidden" "!=" true -}}
+{{- $pages := partial "visible-pages.html" (where $pctx.RegularPages ".Params.disableFeed" "!=" true) -}}
 {{- $limit := .Site.Config.Services.RSS.Limit -}}
 {{- if ge $limit 1 -}}
 {{- $pages = $pages | first $limit -}}
